@@ -1,0 +1,674 @@
+// x3GPS: makes the map's GPS take the shortest way to a waypoint. A standalone DLL for larp's mods
+// folder, build 1.0.2.1: it needs no script extender, and menu.cpp is its own in-game menu.
+//
+// The game routes to the road node nearest the pin, and a node a few metres away on the other
+// carriageway can be reached by a route half as long (README.md has the measurements). So when the
+// game asks for the waypoint's route, this mod asks for routes to points round the pin as well,
+// in a route slot the game leaves unused, and re-aims the waypoint's route at the best of them. The
+// pin itself stays where the player put it.
+#include <windows.h>
+
+#include <bit>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <atomic>
+#include <intrin.h>
+#include <string>
+
+#include "native_hook.hpp"
+#include "x3gps.hpp"
+
+namespace {
+
+// The title's "start a route" (GPS manager, request): every route of every slot begins here. It
+// frees the request's destination when done; kStartInnerRva is the part of it that does not.
+constexpr std::uint32_t kStartRouteRva = 0x2A780B0;
+constexpr std::size_t kStartRouteStolen = 8; // push rsi; sub rsp, 20h; mov rsi, rdx
+constexpr std::uint64_t kStartRouteHash = 0x08a8aa05626137bbULL; // FNV-1a 64 of those bytes
+constexpr std::uint32_t kStartInnerRva = 0x2A780E0;
+
+// A route request, as far as this needs it.
+constexpr std::size_t kRequestBytes = 0x58;
+constexpr std::size_t kSlot = 0x00;        // i8: which route slot
+constexpr std::size_t kShow = 0x01;        // two bytes, 1 and 1 for the waypoint: 0 here for trial routes
+constexpr std::size_t kDestination = 0x48; // pointer to the destination object
+// The search's rules, a word of flags read from the title's code: with kOneWay set a link is only
+// taken in its own direction, and with kByDistance set the cost is metres, not seconds.
+constexpr std::size_t kRules = 0x18;
+constexpr std::uint32_t kOneWay = 1u << 1, kByDistance = 1u << 2;
+// A destination that is a blip: class pointer, kind (4) at +8, the blip's handle at +0x10.
+constexpr std::size_t kDestinationBytes = 0x18;
+constexpr std::uint8_t kBlipKind = 4;
+
+constexpr int kWaypointSlot = 0, kTrialSlot = 2;
+constexpr std::uint32_t kHelperStyle = 0x1857A152; // "blip_style_objective", a style the game ships
+constexpr float kRings[] = {14.0f, 28.0f};         // metres from the pin
+constexpr int kDirections = 8;
+constexpr int kTrials = kDirections * static_cast<int>(std::size(kRings));
+constexpr float kEndSlack = 30.0f; // a trial route may end this much farther from the pin than the game's
+constexpr float kMinGain = 60.0f;       // and be this many metres...
+constexpr float kMinGainShare = 0.10f;  // ...and this share shorter than the game's own
+constexpr float kTooShort = 150.0f;     // routes this short are left alone
+constexpr float kClearGain = 0.25f;     // a trial this much shorter is the other carriageway: stop looking
+constexpr std::uint64_t kTrialMs = 2500; // a trial with no route by then is given up
+constexpr std::uint32_t joaat(const char* text)
+{
+    std::uint32_t h = 0;
+    for (; *text; ++text) {
+        h += static_cast<std::uint8_t>(*text);
+        h += h << 10;
+        h ^= h >> 6;
+    }
+    h += h << 3;
+    h ^= h >> 11;
+    return h + (h << 15);
+}
+constexpr std::uint32_t kHiddenModifier = joaat("blip_modifier_hidden"); // a blip modifier the game ships
+static_assert(kHiddenModifier == 0xB946AEF0); // as the game's own scripts pass it
+
+struct Point {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+};
+
+// Settings, read again at every route request so a change needs no restart. The menu writes the
+// same file.
+std::wstring g_ini;
+bool option(const wchar_t* name, bool otherwise)
+{
+    return GetPrivateProfileIntW(L"x3gps", name, otherwise, g_ini.c_str()) != 0;
+}
+
+std::uintptr_t g_base = 0;
+std::FILE* g_log = nullptr;
+using StartRoute = void (*)(void*, std::uint8_t*);
+StartRoute g_start_route = nullptr;
+
+// What the hook saw last, for the tick to act on. The hook runs on a game thread.
+SRWLOCK g_seen_lock = SRWLOCK_INIT;
+struct Seen {
+    std::uint8_t request[kRequestBytes];
+    std::uint8_t destination[kDestinationBytes];
+    void* manager;
+    std::int32_t waypoint;
+    bool fresh;
+} g_seen{};
+// The answer in use: while `g_answer_for` is the waypoint's blip, its routes go to `g_helper`.
+std::int32_t g_answer_for = 0, g_helper = 0;
+// The game builds its later requests for a pin from the one the slot kept, rules included, so rules
+// this mod changed would come back as "the game's". The rules of the first request for a pin are
+// the game's own; every later request for it starts from those again.
+std::int32_t g_rules_for = 0;
+std::uint32_t g_game_rules = 0;
+
+// The handlers of the natives this calls, by address: the mod is for one build anyway.
+constexpr std::uint32_t n_has = 0x03C0D490,          // PATH::_HAS_ROUTE_IN_GPS_SLOT
+                        n_pending = 0x03C0EE30,      // PATH::_IS_PENDING_ROUTE_IN_GPS_SLOT
+                        n_length = 0x03C0C4B0,       // PATH::_GET_ROUTE_LENGTH_IN_GPS_SLOT
+                        n_count = 0x03C0C0F0,        // PATH::_GET_POINTS_COUNT_OF_ROUTE_IN_GPS_SLOT
+                        n_point = 0x03C0C090,        // PATH::_GET_POINT_OF_ROUTE_IN_GPS_SLOT
+                        n_stop = 0x03C17590,         // PATH::_STOP_ROUTE_IN_GPS_SLOT
+                        n_blip_coords = 0x044BE560,  // MAP::GET_BLIP_COORDS
+                        n_set_blip_coords = 0x044C28C0, // MAP::SET_BLIP_COORDS
+                        n_add_blip = 0x044BBFE0,     // MAP::BLIP_ADD_FOR_COORDS
+                        n_remove_blip = 0x044C2080,  // MAP::REMOVE_BLIP
+                        n_blip_scale = 0x044BCE30,   // HUD::SET_BLIP_SCALE
+                        n_blip_modifier = 0x044BC2F0, // MAP::BLIP_ADD_MODIFIER
+                        n_waypoint_active = 0x044C0DE0; // MAP::IS_WAYPOINT_ACTIVE
+
+void log(const char* format, ...)
+{
+    if (!g_log)
+        return;
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(g_log, format, args);
+    va_end(args);
+    std::fputc('\n', g_log);
+    std::fflush(g_log);
+}
+
+// The three settings as bits: 1 best side, 2 wrong-way roads allowed, 4 shortest distance.
+std::uint32_t settings()
+{
+    return (option(L"best_side", true) ? 1u : 0u) | (option(L"ignore_one_way", true) ? 2u : 0u)
+        | (option(L"shortest_distance", false) ? 4u : 0u);
+}
+
+void apply_rules(std::uint8_t* request)
+{
+    const std::uint32_t now = settings();
+    std::uint32_t rules = 0;
+    std::memcpy(&rules, request + kRules, 4);
+    if (now & 2)
+        rules &= ~kOneWay;
+    if (now & 4)
+        rules |= kByDistance;
+    std::memcpy(request + kRules, &rules, 4);
+}
+
+void start_route(void* manager, std::uint8_t* request)
+{
+    std::uint8_t* destination = nullptr;
+    if (request)
+        std::memcpy(&destination, request + kDestination, 8);
+    if (destination && request[kSlot] == kWaypointSlot && destination[8] == kBlipKind) {
+        std::int32_t blip = 0;
+        std::memcpy(&blip, destination + 0x10, 4);
+        AcquireSRWLockExclusive(&g_seen_lock);
+        if (blip != g_rules_for && blip != g_helper) {
+            g_rules_for = blip;
+            std::memcpy(&g_game_rules, request + kRules, 4);
+        } else {
+            std::memcpy(request + kRules, &g_game_rules, 4);
+        }
+        if (blip == g_answer_for && g_helper) {
+            std::memcpy(destination + 0x10, &g_helper, 4); // the game asks again for a pin already answered
+        } else if (blip != g_helper) {
+            std::memcpy(g_seen.request, request, kRequestBytes);
+            std::memcpy(g_seen.destination, destination, kDestinationBytes);
+            g_seen.manager = manager;
+            g_seen.waypoint = blip;
+            g_seen.fresh = true;
+        }
+        ReleaseSRWLockExclusive(&g_seen_lock);
+    }
+    if (request && request[kSlot] == kWaypointSlot)
+        apply_rules(request); // after the copy above, which keeps the game's own rules
+    while (!g_start_route) // called between the patch and the store of what it returned
+        _mm_pause();
+    g_start_route(manager, request);
+}
+
+// --- natives, on the tick only ---
+
+// What a handler gets in rcx: where its argument cells are, where its result goes, how many cells.
+struct Frame {
+    std::uint64_t* args;
+    std::uint64_t* returns;
+    std::int32_t count;
+    std::int32_t reserved;
+};
+
+std::atomic<bool> g_dead{false}; // a native faulted: nothing more is called
+
+// False when the handler faulted. It may then still hold the natives' lock, which would stop every
+// script: the lock's first qword has its owner's thread id in the high half and the depth is at +16.
+bool guarded(std::uintptr_t handler, Frame* frame)
+{
+    auto* lock = reinterpret_cast<std::uint32_t*>(g_base + native_hook::kNativeLockRva);
+    const bool held = lock[1] == GetCurrentThreadId();
+    const std::uint32_t depth = held ? lock[4] : 0;
+    __try {
+        reinterpret_cast<void (*)(Frame*)>(handler)(frame);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        for (int i = 0; i < 16 && lock[1] == GetCurrentThreadId() && lock[4] > depth; ++i)
+            reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockLeaveRva)(lock);
+        return false;
+    }
+}
+
+// Handlers store vectors with aligned AVX moves, hence the alignment.
+struct Call {
+    alignas(32) std::uint64_t args[16] = {};
+    alignas(32) std::uint64_t returns[16] = {};
+    int count = 0;
+    void push_u64(std::uint64_t v) { args[count++] = v; }
+    void push_i32(std::int32_t v) { push_u64(static_cast<std::uint32_t>(v)); }
+    void push_u32(std::uint32_t v) { push_u64(v); }
+    void push_f32(float v) { push_u64(std::bit_cast<std::uint32_t>(v)); }
+    void push_point(Point p)
+    {
+        push_u64(std::bit_cast<std::uint32_t>(p.x) | static_cast<std::uint64_t>(std::bit_cast<std::uint32_t>(p.y)) << 32);
+        push_u64(std::bit_cast<std::uint32_t>(p.z));
+    }
+    bool run(std::uint32_t native)
+    {
+        if (g_dead)
+            return false;
+        Frame frame{args, returns, count, 0};
+        if (guarded(g_base + native, &frame))
+            return true;
+        g_dead = true;
+        log("the native at %x faulted: x3GPS is off until the game restarts", native);
+        return false;
+    }
+};
+
+bool slot_flag(std::uint32_t native, int slot)
+{
+    Call c;
+    c.push_i32(slot);
+    return c.run(native) && (c.returns[0] & 0xFF) != 0;
+}
+
+bool route_ready(int slot) { return slot_flag(n_has, slot) && !slot_flag(n_pending, slot); }
+
+float route_length(int slot)
+{
+    Call c;
+    c.push_i32(slot);
+    return c.run(n_length) ? std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0])) : 0.0f;
+}
+
+bool route_end(int slot, Point& out)
+{
+    Call count;
+    count.push_i32(slot);
+    if (!count.run(n_count) || static_cast<std::int32_t>(count.returns[0]) < 1)
+        return false;
+    int last = static_cast<std::int32_t>(count.returns[0]) - 1;
+    alignas(16) float at[4] = {};
+    Call point;
+    point.push_i32(slot);
+    point.push_u64(reinterpret_cast<std::uint64_t>(&last));
+    point.push_u64(reinterpret_cast<std::uint64_t>(at));
+    if (!point.run(n_point) || !(point.returns[0] & 0xFF))
+        return false;
+    out = {at[0], at[1], at[2]};
+    return true;
+}
+
+void stop_route(int slot)
+{
+    Call c;
+    c.push_i32(slot);
+    c.run(n_stop);
+}
+
+bool blip_coords(std::int32_t blip, Point& out)
+{
+    Call c;
+    c.push_i32(blip);
+    if (!c.run(n_blip_coords))
+        return false;
+    out = {std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0])),
+           std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[0] >> 32)),
+           std::bit_cast<float>(static_cast<std::uint32_t>(c.returns[1]))};
+    return true;
+}
+
+void move_blip(std::int32_t blip, Point to)
+{
+    Call c;
+    c.push_i32(blip);
+    c.push_point(to);
+    c.run(n_set_blip_coords);
+}
+
+void drop_helper()
+{
+    AcquireSRWLockExclusive(&g_seen_lock);
+    std::int32_t blip = g_helper;
+    g_helper = g_answer_for = 0;
+    ReleaseSRWLockExclusive(&g_seen_lock);
+    if (!blip)
+        return;
+    Call c;
+    c.push_u64(reinterpret_cast<std::uint64_t>(&blip)); // REMOVE_BLIP takes the variable and zeroes it
+    c.run(n_remove_blip);
+}
+
+// Starts a route in `slot` to blip `to`, with the rules of the waypoint's own request.
+void ask(const Seen& from, int slot, std::int32_t to)
+{
+    std::uint8_t request[kRequestBytes], destination[kDestinationBytes];
+    std::memcpy(request, from.request, kRequestBytes);
+    std::memcpy(destination, from.destination, kDestinationBytes);
+    std::memcpy(destination + 0x10, &to, 4);
+    request[kSlot] = static_cast<std::uint8_t>(slot);
+    apply_rules(request);
+    if (slot != kWaypointSlot)
+        request[kShow] = request[kShow + 1] = 0;
+    const std::uint8_t* at = destination;
+    std::memcpy(request + kDestination, &at, 8);
+    // As a native that starts a route does it: holding the natives' lock.
+    void* lock = reinterpret_cast<void*>(g_base + native_hook::kNativeLockRva);
+    reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockEnterRva)(lock);
+    reinterpret_cast<StartRoute>(g_base + kStartInnerRva)(from.manager, request);
+    reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockLeaveRva)(lock);
+}
+
+enum class Phase { Idle, Baseline, Trial };
+Phase g_phase = Phase::Idle;
+Seen g_job{};
+Point g_pin, g_best;
+float g_game_length = 0.0f, g_game_end = 0.0f, g_best_length = 0.0f; // g_game_end: its end's distance from the pin
+int g_trial = 0;
+std::uint64_t g_trial_began = 0, g_trials_began = 0, g_settings_read = 0;
+bool g_clear = false; // a trial was clearly the better side
+bool g_have_job = false;         // g_job is a waypoint's request
+std::uint32_t g_settings = ~0u;  // as last seen by the tick
+
+Point trial_point(int trial)
+{
+    const float ring = kRings[trial / kDirections];
+    static constexpr int kOrder[kDirections] = {0, 4, 2, 6, 1, 5, 3, 7}; // opposite sides first
+    const float angle = 6.2831853f * static_cast<float>(kOrder[trial % kDirections]) / kDirections;
+    return {g_pin.x + ring * std::cos(angle), g_pin.y + ring * std::sin(angle), g_pin.z};
+}
+
+void begin_trial()
+{
+    stop_route(kTrialSlot);
+    move_blip(g_helper, trial_point(g_trial));
+    ask(g_job, kTrialSlot, g_helper);
+    g_trial_began = GetTickCount64();
+}
+
+void finish()
+{
+    stop_route(kTrialSlot);
+    g_phase = Phase::Idle;
+    const float gain = g_game_length - g_best_length;
+    if (g_best_length <= 0.0f || gain < kMinGain || gain < g_game_length * kMinGainShare) {
+        log("kept the game's route, %.0f m (best other %.0f m, %.1f s)", g_game_length, g_best_length, (GetTickCount64() - g_trials_began) / 1000.0);
+        drop_helper();
+        return;
+    }
+    move_blip(g_helper, g_best);
+    AcquireSRWLockExclusive(&g_seen_lock);
+    g_answer_for = g_job.waypoint;
+    ReleaseSRWLockExclusive(&g_seen_lock);
+    ask(g_job, kWaypointSlot, g_helper);
+    log("route %.0f m instead of %.0f m, aimed %.0f m from the pin (%.1f s)", g_best_length, g_game_length,
+        std::hypot(g_best.x - g_pin.x, g_best.y - g_pin.y), (GetTickCount64() - g_trials_began) / 1000.0);
+}
+
+void on_tick()
+{
+    AcquireSRWLockExclusive(&g_seen_lock);
+    const bool fresh = g_seen.fresh;
+    if (fresh) {
+        g_job = g_seen;
+        g_seen.fresh = false;
+    }
+    ReleaseSRWLockExclusive(&g_seen_lock);
+    if (fresh) { // a new pin: whatever was going on is for the old one
+        if (g_phase == Phase::Trial)
+            stop_route(kTrialSlot);
+        drop_helper();
+        g_phase = Phase::Baseline;
+        g_have_job = true;
+        log("waypoint %x", g_job.waypoint);
+        return;
+    }
+
+    bool changed = false;
+    if (const std::uint64_t at = GetTickCount64(); at - g_settings_read >= 500) { // twice a second: the settings are a file
+        g_settings_read = at;
+        const std::uint32_t now = settings();
+        changed = now != g_settings && g_settings != ~0u;
+        if (now != g_settings)
+            log("settings: best side %s, wrong-way roads %s, %s", now & 1 ? "on" : "off", now & 2 ? "on" : "off",
+                now & 4 ? "shortest" : "quickest");
+        g_settings = now;
+    }
+    if (g_phase == Phase::Idle && !g_helper && !(changed && g_have_job))
+        return;
+
+    Call active;
+    if (!active.run(n_waypoint_active) || !(active.returns[0] & 0xFF)) { // the pin is gone
+        if (g_phase == Phase::Trial)
+            stop_route(kTrialSlot);
+        drop_helper();
+        g_phase = Phase::Idle;
+        g_have_job = false;
+        return;
+    }
+    if (changed) { // plan the pin's route again under the new settings
+        if (g_phase == Phase::Trial)
+            stop_route(kTrialSlot);
+        drop_helper();
+        ask(g_job, kWaypointSlot, g_job.waypoint);
+        g_phase = Phase::Baseline;
+        log("planning again");
+        return;
+    }
+
+    if (g_phase == Phase::Baseline) { // no route is planned on foot: this waits for as long as it takes
+        if (!route_ready(kWaypointSlot))
+            return;
+        g_game_length = route_length(kWaypointSlot);
+        g_phase = Phase::Idle;
+        if (!(settings() & 1))
+            return;
+        Point game_end;
+        if (g_game_length < kTooShort || !blip_coords(g_job.waypoint, g_pin) || !route_end(kWaypointSlot, game_end))
+            return;
+        g_game_end = std::hypot(game_end.x - g_pin.x, game_end.y - g_pin.y);
+        Call add;
+        add.push_u32(kHelperStyle);
+        add.push_point(g_pin);
+        const std::int32_t helper = add.run(n_add_blip) ? static_cast<std::int32_t>(add.returns[0]) : 0;
+        if (!helper) {
+            log("no helper blip");
+            return;
+        }
+        AcquireSRWLockExclusive(&g_seen_lock);
+        g_helper = helper;
+        ReleaseSRWLockExclusive(&g_seen_lock);
+        Call hide; // the helper is ours, not the player's: hidden, and no size in case it is not
+        hide.push_i32(helper);
+        hide.push_u32(kHiddenModifier);
+        if (!hide.run(n_blip_modifier) || !(hide.returns[0] & 0xFF))
+            log("the helper blip did not take the hidden modifier");
+        Call shrink;
+        shrink.push_i32(helper);
+        shrink.push_f32(0.0f);
+        shrink.run(n_blip_scale);
+        g_best_length = 0.0f;
+        g_trial = 0;
+        g_clear = false;
+        g_trials_began = GetTickCount64();
+        g_phase = Phase::Trial;
+        begin_trial();
+    } else if (g_phase == Phase::Trial) {
+        const bool ready = route_ready(kTrialSlot);
+        if (!ready && GetTickCount64() - g_trial_began < kTrialMs)
+            return;
+        Point end;
+        if (ready && route_end(kTrialSlot, end) && std::hypot(end.x - g_pin.x, end.y - g_pin.y) <= g_game_end + kEndSlack) {
+            const float length = route_length(kTrialSlot);
+            if (length > 0.0f && (g_best_length <= 0.0f || length < g_best_length)) {
+                g_best_length = length;
+                g_best = trial_point(g_trial);
+                g_clear = length < g_game_length * (1.0f - kClearGain);
+            }
+        }
+        // Done early when a trial was clearly the better side, or the near ring found a gain at all.
+        const bool gain = g_best_length > 0.0f && g_game_length - g_best_length >= kMinGain
+            && g_game_length - g_best_length >= g_game_length * kMinGainShare;
+        if (++g_trial < kTrials && !g_clear && !(gain && g_trial % kDirections == 0))
+            begin_trial();
+        else
+            finish();
+    }
+}
+
+// --- the minimap's zoom ---
+//
+// The minimap manager (a global pointer) points at the radar config in use at +0x498: a row of
+// floats behind a name hash, of which the first is the zoom, larger being closer (seen in the game
+// on 2026-12-09: 7.25 on foot and in a car alike; doubling it zoomed in at once). The natives
+// HUD::SET_RADAR_ZOOM_TO_DISTANCE and SET_RADAR_ZOOM only hand a number to the HUD, which showed
+// no change. So the zoom is that float times the setting, put back when the setting goes or the
+// game changes config.
+constexpr std::uint32_t kMinimapManagerRva = 0x74FC260;
+constexpr std::size_t kRadarConfig = 0x498;
+constexpr std::uint32_t n_player_ped = 0x04504480, // PLAYER::PLAYER_PED_ID
+                        n_in_vehicle = 0x04BF5E90; // PED::IS_PED_IN_ANY_VEHICLE
+float* g_zoom_at = nullptr; // the float that is changed now
+float g_zoom_was = 0.0f, g_zoom_put = 0.0f;
+int g_zoom_percent = 100;
+std::uint64_t g_zoom_read = 0;
+
+// The game's memory, so under a guard: false when it was not there to read or write.
+bool zoom(int percent)
+{
+    __try {
+        auto* manager = *reinterpret_cast<std::uint8_t**>(g_base + kMinimapManagerRva);
+        float* now = manager ? *reinterpret_cast<float**>(manager + kRadarConfig) : nullptr;
+        if (g_zoom_at && (g_zoom_at != now || percent != g_zoom_percent)) {
+            if (*g_zoom_at == g_zoom_put) // else the game wrote it since: leave its value
+                *g_zoom_at = g_zoom_was;
+            g_zoom_at = nullptr;
+        }
+        if (now && !g_zoom_at && percent != 100 && *now > 0.01f && *now < 1000.0f) {
+            g_zoom_was = *now;
+            g_zoom_put = *now = g_zoom_was * static_cast<float>(percent) / 100.0f;
+            g_zoom_at = now;
+        }
+        g_zoom_percent = percent;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_zoom_at = nullptr;
+        return false;
+    }
+}
+
+// Five times a second: the zoom for on foot or for driving, in percent of the game's own.
+void minimap()
+{
+    const std::uint64_t at = GetTickCount64();
+    if (at - g_zoom_read < 200)
+        return;
+    g_zoom_read = at;
+    auto setting = [](const wchar_t* name) {
+        const int percent = static_cast<int>(GetPrivateProfileIntW(L"x3gps", name, 100, g_ini.c_str()));
+        return percent < 20 || percent > 500 ? 100 : percent;
+    };
+    const int foot = setting(L"minimap_zoom"), driving = setting(L"minimap_zoom_driving");
+    int want = foot;
+    if (foot != driving) {
+        Call me;
+        if (!me.run(n_player_ped) || !(me.returns[0] | me.returns[1]))
+            return; // no player yet
+        Call in;
+        in.push_u64(me.returns[0]); // an entity handle is two cells
+        in.push_u64(me.returns[1]);
+        in.push_u64(0);
+        in.push_u64(0);
+        in.push_u64(0);
+        if (in.run(n_in_vehicle) && (in.returns[0] & 0xFF))
+            want = driving;
+    }
+    if (want != g_zoom_percent)
+        log("minimap zoom %d %%", want);
+    if (!zoom(want))
+        log("the minimap's config was not there to change");
+}
+
+// --- the tick ---
+//
+// There is no script extender to give one, so the tick rides on natives the game's own scripts call
+// all the time: their handlers are detoured, and a call that comes from the title's code (the script
+// VM, so a script is current) runs the tick first, at most 60 times a second and on one thread at a
+// time. Calls from other mods come from outside the title and pass straight through.
+struct TickNative {
+    const char* name;
+    std::uint32_t rva;
+    std::size_t stolen;
+    std::uint64_t hash;
+};
+constexpr TickNative kTickNatives[] = {
+    {"PLAYER::PLAYER_PED_ID", 0x04504480, 7, 0xe38b89e43fe70f62ULL},
+    {"MISC::GET_GAME_TIMER", 0x03E85810, 5, 0xfd28db757896511cULL},
+    {"MISC::GET_FRAME_TIME", 0x03E85740, 5, 0xfd28db757896511cULL},
+    {"MOBILE::_CAN_PED_ENTER_MOBILE_PHONE_STATE", 0x04C12590, 6, 0x8f00ff00e3b4d353ULL},
+};
+using Handler = void (*)(Frame*);
+Handler g_tick_original[std::size(kTickNatives)] = {};
+std::atomic<bool> g_tick_seen[std::size(kTickNatives)] = {};
+std::atomic_flag g_ticking = ATOMIC_FLAG_INIT;
+std::atomic<std::uint64_t> g_ticked{0};
+
+void tick_from(void* caller, int which)
+{
+    static thread_local bool inside = false; // the tick calls natives itself
+    if (inside || g_dead || reinterpret_cast<std::uintptr_t>(caller) - g_base >= native_hook::kImageSize)
+        return;
+    const std::uint64_t at = GetTickCount64();
+    if (at - g_ticked < 16 || g_ticking.test_and_set())
+        return;
+    g_ticked = at;
+    inside = true;
+    if (!g_tick_seen[which].exchange(true))
+        log("ticks come from %s", kTickNatives[which].name);
+    on_tick();
+    minimap();
+    inside = false;
+    g_ticking.clear();
+}
+
+template <int N> void tick_hook(Frame* frame)
+{
+    while (!g_tick_original[N]) // called between the patch and the store of what it returned
+        _mm_pause();
+    tick_from(_ReturnAddress(), N);
+    g_tick_original[N](frame);
+}
+constexpr Handler kTickHooks[std::size(kTickNatives)] = {&tick_hook<0>, &tick_hook<1>, &tick_hook<2>, &tick_hook<3>};
+
+HMODULE g_self = nullptr;
+std::wstring beside(const wchar_t* file)
+{
+    wchar_t path[MAX_PATH];
+    GetModuleFileNameW(g_self, path, MAX_PATH);
+    std::wstring dir(path);
+    return dir.substr(0, dir.find_last_of(L'\\') + 1) + file;
+}
+
+// larp loads its mods before the title is mapped: wait for the title, then for its code.
+DWORD WINAPI start(void*)
+{
+    g_ini = beside(L"x3gps.ini");
+    g_log = _wfopen(beside(L"x3gps.log").c_str(), L"w");
+    x3gps_menu(g_self);
+    for (int i = 0; i < 12000 && !(g_base = native_hook::title_base()); ++i) // ten minutes
+        Sleep(50);
+    if (!g_base) {
+        log("no 1.0.2.1 title was mapped: x3GPS does nothing");
+        return 0;
+    }
+    for (int i = 0; i < 1200 && !g_start_route; ++i) { // a minute
+        g_start_route = static_cast<StartRoute>(
+            native_hook::detour(g_base + kStartRouteRva, kStartRouteStolen, kStartRouteHash, &start_route));
+        if (!g_start_route)
+            Sleep(50);
+    }
+    if (!g_start_route) {
+        log("the route start is not the expected code (another build, or already hooked): x3GPS does nothing");
+        return 0;
+    }
+    int ticks = 0;
+    for (std::size_t i = 0; i < std::size(kTickNatives); ++i) {
+        const TickNative& n = kTickNatives[i];
+        g_tick_original[i] = static_cast<Handler>(native_hook::detour(g_base + n.rva, n.stolen, n.hash, kTickHooks[i]));
+        if (g_tick_original[i])
+            ++ticks;
+        else
+            log("%s is not the expected code: no tick from it", n.name);
+    }
+    log(ticks ? "x3GPS " X3GPS_VERSION ": improving waypoint routes" : "x3GPS " X3GPS_VERSION ": route rules only, nothing to tick from (no better side, no minimap zoom)");
+    return 0;
+}
+
+} // namespace
+
+const wchar_t* x3gps_ini() { return g_ini.c_str(); }
+
+BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*)
+{
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_self = self;
+        DisableThreadLibraryCalls(self);
+        if (HANDLE thread = CreateThread(nullptr, 0, &start, nullptr, 0, nullptr))
+            CloseHandle(thread);
+    }
+    return TRUE;
+}
