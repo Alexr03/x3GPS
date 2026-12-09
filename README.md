@@ -26,6 +26,20 @@ Measured in the game: two pins 12 m apart on the same street gave routes of 1321
 
 Change a setting and the route to your current pin is planned again at once.
 
+## Examples
+
+The same pin and the same car in each picture: the game's own route in red, x3GPS on the Shortest
+preset in cyan.
+
+<p align="center"><img src="docs/x3gps-example-1.png" alt="The game routes round the block to reach the pin; x3GPS goes straight to it" width="720"></p>
+
+<p align="center"><img src="docs/x3gps-example-2.png" alt="The game routes down the motorway and back; x3GPS takes the slip road" width="720"></p>
+
+The minimap at the game's own zoom and at 30%, which shows more than three times as far. The game
+pulls back further still as you pick up speed.
+
+<p align="center"><img src="docs/x3gps-minimap.png" alt="The minimap at 100%, at 30% while stopped, and at 30% while driving at speed" width="860"></p>
+
 ## Install
 
 1. Download the zip from [Releases](https://github.com/Alexr03/x3GPS/releases/latest) and unzip it.
