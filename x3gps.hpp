@@ -3,8 +3,8 @@
 
 #include <windows.h>
 
-// The settings file, x3gps.ini beside the DLL. Both sides read it; the menu writes it.
+// The settings file, x3gps.ini beside the plugin. Both sides read it; the menu writes it.
 const wchar_t* x3gps_ini();
 
-// Starts the in-game menu on a thread of its own.
-void x3gps_menu(HINSTANCE self);
+// Mounts the settings page in vise-menu once that is loaded. Call from the tick.
+void x3gps_menu_tick();

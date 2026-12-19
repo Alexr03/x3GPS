@@ -1,8 +1,7 @@
-# make-images.py FONT_DIR: draws the README's two pictures into docs/.
+# make-images.py FONT_DIR: draws the README's title picture into docs/.
 #   docs/x3gps-title.png  the title, in Chakra Petch and Barlow (x3Vice's fonts, SIL OFL; FONT_DIR
 #                         is x3Vice's assets/fonts, the fonts themselves are not copied here)
-#   docs/x3gps-menu.png   the menu, laid out as menu.cpp's paint() draws it, in Segoe UI
-# Needs Pillow. Run again after changing the menu's rows or colours.
+# Needs Pillow.
 import os, sys
 from PIL import Image, ImageDraw, ImageFont
 
@@ -29,33 +28,4 @@ d.polygon([(W - 360, H - 10), (W, H - 10), (W, H), (W - 372, H)], fill=ACCENT)
 d.text((104, 236), 'GPS routes that make sense, and a minimap zoom of your own', font=small, fill=DIM)
 title.save(os.path.join(docs, 'x3gps-title.png'))
 
-# --- the menu, at twice its size on a 1080-line screen ---
-S = 2
-WIDTH, HEADER, ROW, FOOTER = 460, 46, 34, 30
-rows = [('Preset', '‹ Smart ›', True), ('Allow wrong-way roads', 'ON', True),
-        ('Route to the better side of the pin', 'ON', True), ('Shortest distance, not quickest', 'OFF', False), ('Avoid highways', '‹ Bicycles, scooters ›', True),
-        ('Minimap zoom on foot', '‹ 100% ›', True), ('Minimap zoom driving', '‹ 70% ›', True)]
-win = os.path.join(os.environ['WINDIR'], 'Fonts')
-row_font = ImageFont.truetype(os.path.join(win, 'seguisb.ttf'), 17 * S)
-head_font = ImageFont.truetype(os.path.join(win, 'segoeuiz.ttf'), 22 * S)
-height = HEADER + len(rows) * ROW + FOOTER
-menu = Image.new('RGB', (WIDTH * S, height * S), BACK)
-d = ImageDraw.Draw(menu)
-px = lambda v: v * S
-d.rectangle([0, 0, px(4) - 1, px(height)], fill=ACCENT)
-d.rectangle([px(4), px(HEADER) - px(2), px(WIDTH), px(HEADER) - 1], fill=ACCENT)
-def middle(text, font, top, bottom, left=None, right=None, fill=TEXT):
-    box = d.textbbox((0, 0), text, font=font)
-    y = (top + bottom) / 2 - (box[1] + box[3]) / 2
-    d.text((left if left is not None else right - box[2], y), text, font=font, fill=fill)
-middle('x3GPS', head_font, 0, px(HEADER - 2), left=px(18), fill=ACCENT)
-middle('0.2.0', row_font, 0, px(HEADER - 2), right=px(WIDTH - 14), fill=DIM)
-for i, (label, value, on) in enumerate(rows):
-    top, bottom = px(HEADER + i * ROW), px(HEADER + (i + 1) * ROW)
-    if i == 0:
-        d.rectangle([px(4), top, px(WIDTH), bottom - 1], fill=ACCENT)
-    middle(label, row_font, top, bottom, left=px(18), fill=(0, 0, 0) if i == 0 else TEXT)
-    middle(value, row_font, top, bottom, right=px(WIDTH - 14), fill=(0, 0, 0) if i == 0 else ACCENT if on else DIM)
-middle('↑↓ move    ←→ change    HOME close', row_font, px(height - FOOTER), px(height), left=px(18), fill=DIM)
-menu.save(os.path.join(docs, 'x3gps-menu.png'))
 print('wrote', docs)

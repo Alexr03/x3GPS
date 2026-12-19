@@ -1,313 +1,149 @@
-// x3GPS's menu: a small panel drawn over the game's window, opened with a key (Home unless
-// x3gps.ini says otherwise) and driven by the keyboard.
-//
-// shortcut: the panel is a borderless always-on-top window laid over the game's, not something drawn
-// into the game's own frames, so a capture of the game alone does not show it. Draw it in the swap
-// chain's Present if it has to be in recordings.
+// x3GPS's settings in VISE's menu: a page under "Extensions & Custom Menus" of vise-menu.asi, using
+// its extension API (the same table as VISE's sdk/examples/custom_menu_plugin.cpp). Each change is
+// written to x3gps.ini, which x3gps.cpp reads again twice a second, so nothing else has to be told.
 #include "x3gps.hpp"
 
+#include <cstdint>
+#include <cstddef>
 #include <cwchar>
 #include <iterator>
 
+#include <vise.h>
+
 namespace {
 
-constexpr COLORREF kBack = RGB(8, 10, 14), kAccent = RGB(0, 140, 255), kText = RGB(235, 240, 248), kDim = RGB(130, 142, 160);
-constexpr int kWidth = 460, kHeader = 46, kRowHeight = 34, kFooter = 30; // at a 1080-line game window
-constexpr int kZoomStep = 10, kZoomLeast = 30, kZoomMost = 300;           // percent of the game's own
-
-const wchar_t* const kToggles[] = {L"ignore_one_way", L"best_side", L"shortest_distance"};
-const int kToggleDefaults[] = {1, 1, 0};
-const wchar_t* const kZooms[] = {L"minimap_zoom", L"minimap_zoom_driving"};
-const wchar_t* const kLabels[] = {
-    L"Preset",
-    L"Allow wrong-way roads",
-    L"Route to the better side of the pin",
-    L"Shortest distance, not quickest",
-    L"Avoid highways",
-    L"Minimap zoom on foot",
-    L"Minimap zoom driving",
+// vise-menu's extension table, as far as these rows need it.
+struct MenuExt {
+    uint32_t size;
+    uint16_t abi_major, abi_minor;
+    vise_status_t (VISE_CALL* register_submenu)(const char* page, const char* title, const char* description, uint64_t* out);
+    void* unregister_submenu;
+    void* register_action;
+    vise_status_t (VISE_CALL* register_toggle)(const char* page, const char* label, const char* description, int32_t initial,
+                                               void (VISE_CALL* fn)(void*, int32_t), void* user, uint64_t* out);
+    void* unregister_item;
+    vise_status_t (VISE_CALL* set_toggle_state)(uint64_t handle, int32_t on);
+    void* is_menu_open;
+    vise_status_t (VISE_CALL* register_int)(const char* page, const char* label, const char* description, int32_t initial,
+                                            int32_t min, int32_t max, int32_t step, void (VISE_CALL* fn)(void*, int32_t), void* user, uint64_t* out);
+    void* register_float;
+    vise_status_t (VISE_CALL* register_list)(const char* page, const char* label, const char* description, const char* const* options,
+                                             uint32_t count, int32_t initial, void (VISE_CALL* fn)(void*, int32_t), void* user, uint64_t* out);
+    void* register_header;
+    void* set_int;
+    void* set_float;
+    vise_status_t (VISE_CALL* set_list_index)(uint64_t handle, int32_t index);
 };
-constexpr int kRows = static_cast<int>(std::size(kLabels));
 
-// A preset is the three switches at once, in kToggles' order.
-struct Preset {
-    const wchar_t* name;
-    int values[3];
+constexpr const char* kPage = "x3gps";
+
+struct Row {
+    const wchar_t* key;
+    int otherwise;
 };
-constexpr Preset kPresets[] = {
-    {L"Default", {0, 0, 0}}, // the game's own routes
-    {L"Smart", {1, 1, 0}},
-    {L"Shortest", {1, 1, 1}},
-    {L"Legal", {0, 1, 0}},
-};
-const wchar_t* const kHighways[] = {L"Off", L"Bicycles, scooters", L"Always"}; // avoid_highways 0, 1, 2
-constexpr int kPresetCount = static_cast<int>(std::size(kPresets));
+constexpr Row kIgnoreOneWay{L"ignore_one_way", 1}, kBestSide{L"best_side", 1}, kShortest{L"shortest_distance", 0},
+    kHighways{L"avoid_highways", 1}, kZoomFoot{L"minimap_zoom", 100}, kZoomDriving{L"minimap_zoom_driving", 100};
 
-HWND g_panel = nullptr;
-bool g_open = false;
-int g_row = 0;
-UINT g_open_key = VK_HOME;
+int get(const Row& row) { return static_cast<int>(GetPrivateProfileIntW(L"x3gps", row.key, row.otherwise, x3gps_ini())); }
 
-int get(const wchar_t* name, int otherwise) { return static_cast<int>(GetPrivateProfileIntW(L"x3gps", name, otherwise, x3gps_ini())); }
-void set(const wchar_t* name, int value)
+void put(const Row& row, int value)
 {
     wchar_t text[16];
     std::swprintf(text, std::size(text), L"%d", value);
-    WritePrivateProfileStringW(L"x3gps", name, text, x3gps_ini());
+    WritePrivateProfileStringW(L"x3gps", row.key, text, x3gps_ini());
 }
 
-// Which preset the switches are, or -1.
-int highways()
+// A preset is the three switches at once, in kSwitches' order; the list's last choice, Custom, is
+// what is shown when the switches match none.
+const Row* const kSwitches[] = {&kIgnoreOneWay, &kBestSide, &kShortest};
+struct Preset {
+    const char* name;
+    int values[3];
+};
+constexpr Preset kPresets[] = {
+    {"Default", {0, 0, 0}}, // the game's own routes
+    {"Smart", {1, 1, 0}},
+    {"Shortest", {1, 1, 1}},
+    {"Legal", {0, 1, 0}},
+};
+constexpr int kCustom = static_cast<int>(std::size(kPresets));
+
+const MenuExt* g_ext = nullptr;
+uint64_t g_preset_row = 0, g_switch_rows[3] = {};
+bool g_syncing = false; // the menu may call back for a change made here
+
+int current_preset()
 {
-    const int value = get(L"avoid_highways", 1);
-    return value < 0 || value > 2 ? 1 : value;
+    for (int i = 0; i < kCustom; ++i)
+        if (get(*kSwitches[0]) == kPresets[i].values[0] && get(*kSwitches[1]) == kPresets[i].values[1] && get(*kSwitches[2]) == kPresets[i].values[2])
+            return i;
+    return kCustom;
 }
 
-int preset()
+void VISE_CALL on_toggle(void* row, int32_t on)
 {
-    for (int p = 0; p < kPresetCount; ++p) {
-        bool same = true;
-        for (int i = 0; i < 3; ++i)
-            same = same && (get(kToggles[i], kToggleDefaults[i]) != 0) == (kPresets[p].values[i] != 0);
-        if (same)
-            return p;
-    }
-    return -1;
-}
-
-// Left, right or Enter on the chosen row.
-void change(int by)
-{
-    if (g_row == 0) {
-        const int now = preset();
-        const Preset& next = kPresets[now < 0 ? 0 : (now + by + kPresetCount) % kPresetCount];
-        for (int i = 0; i < 3; ++i)
-            set(kToggles[i], next.values[i]);
-    } else if (g_row <= 3) {
-        set(kToggles[g_row - 1], !get(kToggles[g_row - 1], kToggleDefaults[g_row - 1]));
-    } else if (g_row == 4) {
-        set(L"avoid_highways", (highways() + by + 3) % 3);
-    } else {
-        const int percent = get(kZooms[g_row - 5], 100) / kZoomStep * kZoomStep + by * kZoomStep;
-        set(kZooms[g_row - 5], percent < kZoomLeast ? kZoomLeast : percent > kZoomMost ? kZoomMost : percent);
-    }
-}
-
-void value_text(int row, wchar_t* out, std::size_t size)
-{
-    if (row == 0) {
-        const int p = preset();
-        std::swprintf(out, size, L"‹ %ls ›", p < 0 ? L"Custom" : kPresets[p].name);
-    } else if (row <= 3) {
-        std::swprintf(out, size, L"%ls", get(kToggles[row - 1], kToggleDefaults[row - 1]) ? L"ON" : L"OFF");
-    } else if (row == 4) {
-        std::swprintf(out, size, L"‹ %ls ›", kHighways[highways()]);
-    } else {
-        std::swprintf(out, size, L"‹ %d%% ›", get(kZooms[row - 5], 100));
+    put(*static_cast<const Row*>(row), on ? 1 : 0);
+    if (!g_syncing && g_ext && g_preset_row) {
+        g_syncing = true;
+        g_ext->set_list_index(g_preset_row, current_preset());
+        g_syncing = false;
     }
 }
+void VISE_CALL on_value(void* row, int32_t value) { put(*static_cast<const Row*>(row), value); }
 
-// The game's window: the largest visible top-level one of this process.
-HWND game_window()
+void VISE_CALL on_preset(void*, int32_t index)
 {
-    struct Found {
-        HWND window;
-        long long area;
-    } found{};
-    EnumWindows(
-        [](HWND window, LPARAM out) -> BOOL {
-            DWORD process = 0;
-            GetWindowThreadProcessId(window, &process);
-            RECT r;
-            if (process != GetCurrentProcessId() || window == g_panel || !IsWindowVisible(window) || !GetClientRect(window, &r))
-                return TRUE;
-            auto& best = *reinterpret_cast<Found*>(out);
-            if (const long long area = static_cast<long long>(r.right) * r.bottom; area > best.area)
-                best = {window, area};
-            return TRUE;
-        },
-        reinterpret_cast<LPARAM>(&found));
-    return found.window;
-}
-
-bool game_in_front()
-{
-    DWORD process = 0;
-    GetWindowThreadProcessId(GetForegroundWindow(), &process);
-    return process == GetCurrentProcessId();
-}
-
-// Sizes follow the game window's height. Returns the scale in 1/1000.
-int place()
-{
-    RECT client{};
-    POINT corner{};
-    const HWND game = game_window();
-    if (!game || !GetClientRect(game, &client) || !ClientToScreen(game, &corner))
-        return 1000;
-    const int scale = max(600, MulDiv(client.bottom, 1000, 1080));
-    SetWindowPos(g_panel, HWND_TOPMOST, corner.x + MulDiv(48, scale, 1000), corner.y + MulDiv(180, scale, 1000), MulDiv(kWidth, scale, 1000),
-                 MulDiv(kHeader + kRows * kRowHeight + kFooter, scale, 1000), SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    return scale;
-}
-
-void show(bool open)
-{
-    g_open = open;
-    if (open) {
-        place();
-        SetTimer(g_panel, 1, 250, nullptr);
-        InvalidateRect(g_panel, nullptr, FALSE);
-    } else {
-        KillTimer(g_panel, 1);
-        ShowWindow(g_panel, SW_HIDE);
+    if (g_syncing || index < 0 || index >= kCustom || !g_ext)
+        return;
+    g_syncing = true;
+    for (int i = 0; i < 3; ++i) {
+        put(*kSwitches[i], kPresets[index].values[i]);
+        g_ext->set_toggle_state(g_switch_rows[i], kPresets[index].values[i]);
     }
+    g_syncing = false;
 }
 
-void key_name(UINT key, wchar_t* out, int size)
+const MenuExt* find_menu()
 {
-    LONG scan = static_cast<LONG>(MapVirtualKeyW(key, MAPVK_VK_TO_VSC)) << 16;
-    if (key >= VK_PRIOR && key <= VK_DELETE)
-        scan |= 1 << 24; // the navigation keys are "extended": without this Home reads as "Num 7"
-    if (!GetKeyNameTextW(scan, out, size))
-        std::swprintf(out, size, L"key %u", key);
+    HMODULE menu = GetModuleHandleW(L"vise-menu.asi");
+    auto* get_ext = menu ? reinterpret_cast<const MenuExt* (VISE_CALL*)()>(GetProcAddress(menu, "vise_menu_get_ext_v1")) : nullptr;
+    const MenuExt* ext = get_ext ? get_ext() : nullptr;
+    if (!ext || ext->abi_major != 1 || ext->size < offsetof(MenuExt, set_list_index) + sizeof(void*))
+        return nullptr;
+    return ext;
 }
 
-void paint(HDC screen)
+bool attach(const MenuExt* ext)
 {
-    RECT all;
-    GetClientRect(g_panel, &all);
-    const int scale = MulDiv(all.right, 1000, kWidth);
-    auto px = [scale](int v) { return MulDiv(v, scale, 1000); };
-    const HDC dc = CreateCompatibleDC(screen); // drawn off screen, then copied: no flicker
-    const HBITMAP bitmap = CreateCompatibleBitmap(screen, all.right, all.bottom);
-    const HGDIOBJ old_bitmap = SelectObject(dc, bitmap);
-    const HFONT font = CreateFontW(-px(17), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    const HFONT title = CreateFontW(-px(22), 0, 0, 0, FW_BOLD, TRUE, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    const HBRUSH back = CreateSolidBrush(kBack), accent = CreateSolidBrush(kAccent);
-    SetBkMode(dc, TRANSPARENT);
-
-    FillRect(dc, &all, back);
-    RECT edge{0, 0, px(4), all.bottom}; // the x3 look: black, square, a blue edge
-    FillRect(dc, &edge, accent);
-    RECT line{px(4), px(kHeader) - px(2), all.right, px(kHeader)};
-    FillRect(dc, &line, accent);
-
-    RECT head{px(18), 0, all.right - px(14), px(kHeader) - px(2)};
-    HGDIOBJ old_font = SelectObject(dc, title);
-    SetTextColor(dc, kAccent);
-    DrawTextW(dc, L"x3GPS", -1, &head, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    SelectObject(dc, font);
-    SetTextColor(dc, kDim);
-    DrawTextW(dc, TEXT(X3GPS_VERSION), -1, &head, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-
-    for (int row = 0; row < kRows; ++row) {
-        RECT r{px(4), px(kHeader + row * kRowHeight), all.right, px(kHeader + (row + 1) * kRowHeight)};
-        const bool chosen = row == g_row;
-        if (chosen)
-            FillRect(dc, &r, accent);
-        r.left = px(18);
-        r.right -= px(14);
-        wchar_t value[48];
-        value_text(row, value, std::size(value));
-        const bool off = row == 4 ? !highways() : row >= 1 && row <= 3 && !get(kToggles[row - 1], kToggleDefaults[row - 1]);
-        SetTextColor(dc, chosen ? RGB(0, 0, 0) : kText);
-        DrawTextW(dc, kLabels[row], -1, &r, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-        SetTextColor(dc, chosen ? RGB(0, 0, 0) : off ? kDim : kAccent);
-        DrawTextW(dc, value, -1, &r, DT_SINGLELINE | DT_VCENTER | DT_RIGHT);
-    }
-
-    wchar_t key[32], hint[96];
-    key_name(g_open_key, key, static_cast<int>(std::size(key)));
-    std::swprintf(hint, std::size(hint), L"↑↓ move    ←→ change    %ls close", key);
-    RECT foot{px(18), all.bottom - px(kFooter), all.right - px(14), all.bottom};
-    SetTextColor(dc, kDim);
-    DrawTextW(dc, hint, -1, &foot, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-
-    BitBlt(screen, 0, 0, all.right, all.bottom, dc, 0, 0, SRCCOPY);
-    SelectObject(dc, old_font);
-    SelectObject(dc, old_bitmap);
-    DeleteObject(font);
-    DeleteObject(title);
-    DeleteObject(back);
-    DeleteObject(accent);
-    DeleteObject(bitmap);
-    DeleteDC(dc);
-}
-
-LRESULT CALLBACK panel_proc(HWND window, UINT message, WPARAM w, LPARAM l)
-{
-    if (message == WM_PAINT) {
-        PAINTSTRUCT ps;
-        paint(BeginPaint(window, &ps));
-        EndPaint(window, &ps);
-        return 0;
-    }
-    if (message == WM_TIMER) { // follow the game's window, and go when it is no longer in front
-        if (!game_in_front())
-            show(false);
-        else
-            place();
-        return 0;
-    }
-    return DefWindowProcW(window, message, w, l);
-}
-
-// Every key press of the system passes here while the game runs; only the game's own are looked at.
-// Keys the menu uses are kept from the game, so the arrows do not also steer.
-LRESULT CALLBACK keys(int code, WPARAM w, LPARAM l)
-{
-    const auto& key = *reinterpret_cast<const KBDLLHOOKSTRUCT*>(l);
-    if (code != HC_ACTION || (w != WM_KEYDOWN && w != WM_SYSKEYDOWN) || !game_in_front())
-        return CallNextHookEx(nullptr, code, w, l);
-    if (key.vkCode == g_open_key) {
-        g_open_key = static_cast<UINT>(get(L"open_key", VK_HOME)); // a new key takes effect at the next press of the old one
-        show(!g_open);
-        return 1;
-    }
-    if (!g_open)
-        return CallNextHookEx(nullptr, code, w, l);
-    switch (key.vkCode) {
-    case VK_UP: g_row = (g_row + kRows - 1) % kRows; break;
-    case VK_DOWN: g_row = (g_row + 1) % kRows; break;
-    case VK_LEFT: change(-1); break;
-    case VK_RIGHT:
-    case VK_RETURN: change(1); break;
-    case VK_BACK:
-    case VK_ESCAPE: show(false); return 1;
-    default: return CallNextHookEx(nullptr, code, w, l);
-    }
-    InvalidateRect(g_panel, nullptr, FALSE);
-    return 1;
-}
-
-DWORD WINAPI menu_thread(void* self)
-{
-    WNDCLASSW type{};
-    type.lpfnWndProc = &panel_proc;
-    type.hInstance = static_cast<HINSTANCE>(self);
-    type.lpszClassName = L"x3GPS";
-    RegisterClassW(&type);
-    // Never takes the focus or the mouse: the game stays the window in front.
-    g_panel = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, type.lpszClassName,
-                              L"x3GPS", WS_POPUP, 0, 0, kWidth, kHeader, nullptr, nullptr, type.hInstance, nullptr);
-    if (!g_panel)
-        return 0;
-    SetLayeredWindowAttributes(g_panel, 0, 238, LWA_ALPHA);
-    g_open_key = static_cast<UINT>(get(L"open_key", VK_HOME));
-    const HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, &keys, static_cast<HINSTANCE>(self), 0);
-    MSG message;
-    while (GetMessageW(&message, nullptr, 0, 0) > 0)
-        DispatchMessageW(&message);
-    if (hook)
-        UnhookWindowsHookEx(hook);
-    return 0;
+    static const char* const kHighwayChoices[] = {"Off", "Bicycles, scooters", "Always"};
+    uint64_t handle = 0;
+    if (ext->register_submenu(kPage, "x3GPS", "Better GPS routes and minimap zoom. Saved in x3gps.ini.", &handle) != VISE_OK)
+        return false;
+    g_ext = ext;
+    static const char* const kPresetChoices[] = {kPresets[0].name, kPresets[1].name, kPresets[2].name, kPresets[3].name, "Custom"};
+    ext->register_list(kPage, "Preset", "The three route switches below at once. Custom: your own mix.", kPresetChoices, kCustom + 1, current_preset(), &on_preset, nullptr, &g_preset_row);
+    const char* const labels[] = {"Allow wrong-way roads", "Route to the better side of the pin", "Shortest distance, not quickest"};
+    const char* const notes[] = {"The route may go against one-way streets.", "Try points around the pin and take a much shorter route.", "Plan by metres instead of time."};
+    for (int i = 0; i < 3; ++i)
+        ext->register_toggle(kPage, labels[i], notes[i], get(*kSwitches[i]), &on_toggle, const_cast<Row*>(kSwitches[i]), &g_switch_rows[i]);
+    const int highways = get(kHighways);
+    ext->register_list(kPage, "Avoid highways", "Keep routes off highways.", kHighwayChoices, 3, highways < 0 || highways > 2 ? 1 : highways, &on_value, const_cast<Row*>(&kHighways), &handle);
+    ext->register_int(kPage, "Minimap zoom on foot", "Percent of the game's own: 200 is twice as close.", get(kZoomFoot), 30, 300, 10, &on_value, const_cast<Row*>(&kZoomFoot), &handle);
+    ext->register_int(kPage, "Minimap zoom driving", "The same while in a vehicle.", get(kZoomDriving), 30, 300, 10, &on_value, const_cast<Row*>(&kZoomDriving), &handle);
+    return true;
 }
 
 } // namespace
 
-void x3gps_menu(HINSTANCE self)
+// Called on every tick: vise-menu may load after this plugin, so look for it once a second until the page is mounted.
+void x3gps_menu_tick()
 {
-    if (HANDLE thread = CreateThread(nullptr, 0, &menu_thread, self, 0, nullptr))
-        CloseHandle(thread);
+    static bool mounted = false;
+    static ULONGLONG tried = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (mounted || now - tried < 1000)
+        return;
+    tried = now;
+    if (const MenuExt* ext = find_menu())
+        mounted = attach(ext);
 }

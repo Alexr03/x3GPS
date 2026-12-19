@@ -7,9 +7,8 @@
 </p>
 
 x3GPS makes the map's GPS take a sensible way to your waypoint, and lets you set the minimap's
-zoom. It is one DLL with its own in-game menu: no script extender, nothing else to install.
-
-<p align="center"><img src="docs/x3gps-menu.png" alt="The x3GPS menu" width="460"></p>
+zoom. It is one [VISE](https://github.com/letilav0/VISE) plugin (`.asi`) with a settings page in VISE's menu. VISE is the
+only other thing to install.
 
 ## What it does
 
@@ -43,29 +42,25 @@ pulls back further still as you pick up speed.
 ## Install
 
 1. Download the zip from [Releases](https://github.com/Alexr03/x3GPS/releases/latest) and unzip it.
-2. Drag `x3GPS.dll` into larp's mods folder, `%LOCALAPPDATA%\larp\mods` (make the
-   folder if it is not there).
-3. Start the game and press **Home**.
+2. Drag `x3GPS.asi` into VISE's `plugins` folder, next to the other `.asi` files. Updates to
+   America's Launcher mods do not touch it there.
+3. Start the game and open VISE's menu.
 
-AmericasLauncher can do this for you: Mods, Browse Portwatch mods, x3GPS, Review install.
+To update, drag the new `x3GPS.asi` over the old one; your settings in `x3gps.ini` stay. To remove
+x3GPS, delete `x3GPS.asi`, and `x3gps.ini` and `x3gps.log` beside it.
 
-To update, drag the new `x3GPS.dll` over the old one; your settings in `x3gps.ini` stay. To remove
-x3GPS, delete `x3GPS.dll`, and `x3gps.ini` and `x3gps.log` beside it.
+Not using VISE? [v0.2.0](https://github.com/zenaura-eng/x3GPS-redone/releases/tag/v0.2.0) is the last version that
+runs as a DLL in larp's mods folder. Use only one of the two, never both.
 
 x3GPS is for game build 1.0.2.1. On any other build it does nothing and says so in `x3gps.log`.
 
 ## The menu
 
-| Key | Does |
-| --- | --- |
-| Home | Opens and closes the menu |
-| Up, Down | Move between rows |
-| Left, Right, Enter | Change the row |
-| Backspace, Escape | Close |
+Open VISE's menu, then Extensions & Custom Menus, x3GPS. It needs `vise-menu.asi` (it comes with
+VISE). The page has a preset row, the three routing switches, Avoid highways, and the two minimap
+zooms.
 
-While the menu is open, these keys do not reach the game.
-
-The first row steps through four presets of the routing switches:
+The preset row sets the three switches at once (it shows Custom when they match none):
 
 | Preset | Wrong-way roads | Better side | Plans by |
 | --- | --- | --- | --- |
@@ -74,20 +69,17 @@ The first row steps through four presets of the routing switches:
 | **Shortest** | on | on | distance |
 | **Legal** | off | on | time |
 
-A fresh install starts on Smart.
-
 **Avoid highways** is a row of its own: Off, Bicycles and scooters, or Always. When the pin or you
 are on a highway and there is no other way, the route uses the highway after all.
 
 ## Settings file
 
-The menu saves to `x3gps.ini`, beside the DLL (it makes the file when you first change a setting;
+The menu saves to `x3gps.ini`, beside the `.asi` (it makes the file when you first change a setting;
 [the one in the repository](x3gps.ini) has every setting with a note). You can edit it by hand too; a change takes effect
 within half a second.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `open_key` | 36 | The key that opens the menu, a [Windows virtual-key number](https://learn.microsoft.com/windows/win32/inputdev/virtual-key-codes). 36 is Home. |
 | `ignore_one_way` | 1 | 1 allows routes against one-way streets. |
 | `best_side` | 1 | 1 routes to the better side of the pin. |
 | `shortest_distance` | 0 | 1 plans by distance, 0 by time. |
@@ -104,9 +96,7 @@ within half a second.
   scooter is a motorbike with a top speed under 30 m/s. Neither has been tried in the game yet:
   `x3gps.log` says what each vehicle was taken for.
 - **Made for your own waypoint.** Routes that missions set have not been tried with it.
-- **The menu is a panel laid over the game's window.** A recording of the game alone does not show
-  it.
-- **Something wrong?** `x3gps.log`, beside the DLL, says what x3GPS did for each waypoint, for
+- **Something wrong?** `x3gps.log`, beside the `.asi`, says what x3GPS did for each waypoint, for
   example `route 1304 m instead of 2638 m, aimed 14 m from the pin`.
 
 ## Build it yourself
@@ -118,13 +108,13 @@ cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 
-The DLL is `build\Release\x3GPS.dll`. [docs/gps-notes.md](docs/gps-notes.md) explains how x3GPS
+The plugin is `build\Release\x3GPS.asi`. [docs/gps-notes.md](docs/gps-notes.md) explains how x3GPS
 works and what is known of the game's GPS.
 
 ## Releases
 
 Set the version in `CMakeLists.txt`, then push a branch named `release/<version>`. The workflow
-builds the DLL and publishes `x3GPS-v<version>.zip` as release `v<version>`.
+builds the plugin and publishes `x3GPS-v<version>.zip` as release `v<version>`.
 
 ## Licence
 

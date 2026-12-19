@@ -1,5 +1,5 @@
-// x3GPS: makes the map's GPS take the shortest way to a waypoint. A standalone DLL for larp's mods
-// folder, build 1.0.2.1: it needs no script extender, and menu.cpp is its own in-game menu.
+// x3GPS: makes the map's GPS take the shortest way to a waypoint. A VISE plugin (.asi) for the
+// plugins folder, build 1.0.2.1; menu.cpp puts its settings in vise-menu.
 //
 // The game routes to the road node nearest the pin, and a node a few metres away on the other
 // carriageway can be reached by a route half as long (README.md has the measurements). So when the
@@ -17,10 +17,11 @@
 #include <cwchar>
 #include <iterator>
 #include <atomic>
-#include <intrin.h>
 #include <string>
 
-#include "native_hook.hpp"
+#include <vise.h>
+
+#include "native_lock.hpp"
 #include "x3gps.hpp"
 
 namespace {
@@ -29,7 +30,6 @@ namespace {
 // frees the request's destination when done; kStartInnerRva is the part of it that does not.
 constexpr std::uint32_t kStartRouteRva = 0x2A780B0;
 constexpr std::size_t kStartRouteStolen = 8; // push rsi; sub rsp, 20h; mov rsi, rdx
-constexpr std::uint64_t kStartRouteHash = 0x08a8aa05626137bbULL; // FNV-1a 64 of those bytes
 constexpr std::uint32_t kStartInnerRva = 0x2A780E0;
 
 // A route request, as far as this needs it.
@@ -212,8 +212,6 @@ void start_route(void* manager, std::uint8_t* request)
     }
     if (request && request[kSlot] == kWaypointSlot)
         apply_rules(request); // after the copy above, which keeps the game's own rules
-    while (!g_start_route) // called between the patch and the store of what it returned
-        _mm_pause();
     g_start_route(manager, request);
 }
 
@@ -233,7 +231,7 @@ std::atomic<bool> g_dead{false}; // a native faulted: nothing more is called
 // script: the lock's first qword has its owner's thread id in the high half and the depth is at +16.
 bool guarded(std::uintptr_t handler, Frame* frame)
 {
-    auto* lock = reinterpret_cast<std::uint32_t*>(g_base + native_hook::kNativeLockRva);
+    auto* lock = reinterpret_cast<std::uint32_t*>(g_base + native_lock::kNativeLockRva);
     const bool held = lock[1] == GetCurrentThreadId();
     const std::uint32_t depth = held ? lock[4] : 0;
     __try {
@@ -241,7 +239,7 @@ bool guarded(std::uintptr_t handler, Frame* frame)
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         for (int i = 0; i < 16 && lock[1] == GetCurrentThreadId() && lock[4] > depth; ++i)
-            reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockLeaveRva)(lock);
+            reinterpret_cast<void (*)(void*)>(g_base + native_lock::kLockLeaveRva)(lock);
         return false;
     }
 }
@@ -411,10 +409,10 @@ void ask(const Seen& from, int slot, std::int32_t to)
     const std::uint8_t* at = destination;
     std::memcpy(request + kDestination, &at, 8);
     // As a native that starts a route does it: holding the natives' lock.
-    void* lock = reinterpret_cast<void*>(g_base + native_hook::kNativeLockRva);
-    reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockEnterRva)(lock);
+    void* lock = reinterpret_cast<void*>(g_base + native_lock::kNativeLockRva);
+    reinterpret_cast<void (*)(void*)>(g_base + native_lock::kLockEnterRva)(lock);
     reinterpret_cast<StartRoute>(g_base + kStartInnerRva)(from.manager, request);
-    reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockLeaveRva)(lock);
+    reinterpret_cast<void (*)(void*)>(g_base + native_lock::kLockLeaveRva)(lock);
 }
 
 enum class Phase { Idle, Baseline, Trial };
@@ -719,58 +717,7 @@ void minimap()
         log("the minimap's config was not there to change");
 }
 
-// --- the tick ---
-//
-// There is no script extender to give one, so the tick rides on natives the game's own scripts call
-// all the time: their handlers are detoured (never PLAYER_PED_ID, which other mods such as PandaMart
-// detour too; two detours on it recursed to a stack overflow), and a call that comes from the title's code (the script
-// VM, so a script is current) runs the tick first, at most 60 times a second and on one thread at a
-// time. Calls from other mods come from outside the title and pass straight through.
-struct TickNative {
-    const char* name;
-    std::uint32_t rva;
-    std::size_t stolen;
-    std::uint64_t hash;
-};
-constexpr TickNative kTickNatives[] = {
-    {"MISC::GET_GAME_TIMER", 0x03E85810, 5, 0xfd28db757896511cULL},
-    {"MISC::GET_FRAME_TIME", 0x03E85740, 5, 0xfd28db757896511cULL},
-    {"MOBILE::_CAN_PED_ENTER_MOBILE_PHONE_STATE", 0x04C12590, 6, 0x8f00ff00e3b4d353ULL},
-};
-using Handler = void (*)(Frame*);
-Handler g_tick_original[std::size(kTickNatives)] = {};
-std::atomic<bool> g_tick_seen[std::size(kTickNatives)] = {};
-std::atomic_flag g_ticking = ATOMIC_FLAG_INIT;
-std::atomic<std::uint64_t> g_ticked{0};
-
-void tick_from(void* caller, int which)
-{
-    static thread_local bool inside = false; // the tick calls natives itself
-    if (inside || g_dead || reinterpret_cast<std::uintptr_t>(caller) - g_base >= native_hook::kImageSize)
-        return;
-    const std::uint64_t at = GetTickCount64();
-    if (at - g_ticked < 16 || g_ticking.test_and_set())
-        return;
-    g_ticked = at;
-    inside = true;
-    if (!g_tick_seen[which].exchange(true))
-        log("ticks come from %s", kTickNatives[which].name);
-    test_pin();
-    small_bike(); // before on_tick, which plans again when it changes the settings
-    on_tick();
-    minimap();
-    inside = false;
-    g_ticking.clear();
-}
-
-template <int N> void tick_hook(Frame* frame)
-{
-    while (!g_tick_original[N]) // called between the patch and the store of what it returned
-        _mm_pause();
-    tick_from(_ReturnAddress(), N);
-    g_tick_original[N](frame);
-}
-constexpr Handler kTickHooks[std::size(kTickNatives)] = {&tick_hook<0>, &tick_hook<1>, &tick_hook<2>};
+// --- the plugin ---
 
 HMODULE g_self = nullptr;
 std::wstring beside(const wchar_t* file)
@@ -781,52 +728,83 @@ std::wstring beside(const wchar_t* file)
     return dir.substr(0, dir.find_last_of(L'\\') + 1) + file;
 }
 
-// larp loads its mods before the title is mapped: wait for the title, then for its code.
-DWORD WINAPI start(void*)
+// VISE calls this on the script thread, where natives may be called.
+void VISE_CALL on_vise_tick(void*, double)
 {
-    g_ini = beside(L"x3gps.ini");
-    g_log = _wfopen(beside(L"x3gps.log").c_str(), L"w");
-    x3gps_menu(g_self);
-    for (int i = 0; i < 12000 && !(g_base = native_hook::title_base()); ++i) // ten minutes
-        Sleep(50);
-    if (!g_base) {
-        log("no 1.0.2.1 title was mapped: x3GPS does nothing");
-        return 0;
-    }
-    for (int i = 0; i < 1200 && !g_start_route; ++i) { // a minute
-        g_start_route = static_cast<StartRoute>(
-            native_hook::detour(g_base + kStartRouteRva, kStartRouteStolen, kStartRouteHash, &start_route));
-        if (!g_start_route)
-            Sleep(50);
-    }
-    if (!g_start_route) {
-        log("the route start is not the expected code (another build, or already hooked): x3GPS does nothing");
-        return 0;
-    }
-    int ticks = 0;
-    for (std::size_t i = 0; i < std::size(kTickNatives); ++i) {
-        const TickNative& n = kTickNatives[i];
-        g_tick_original[i] = static_cast<Handler>(native_hook::detour(g_base + n.rva, n.stolen, n.hash, kTickHooks[i]));
-        if (g_tick_original[i])
-            ++ticks;
-        else
-            log("%s is not the expected code: no tick from it", n.name);
-    }
-    log(ticks ? "x3GPS " X3GPS_VERSION ": improving waypoint routes" : "x3GPS " X3GPS_VERSION ": route rules only, nothing to tick from (no better side, no minimap zoom)");
-    return 0;
+    if (g_dead)
+        return;
+    x3gps_menu_tick();
+    test_pin();
+    small_bike(); // before on_tick, which plans again when it changes the settings
+    on_tick();
+    minimap();
 }
+
+constexpr std::uint8_t kStartRouteBytes[kStartRouteStolen] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xD6};
+static_assert(kStartRouteStolen == sizeof kStartRouteBytes);
+
+const vise_host_api_v1* g_host = nullptr;
+vise_handle_t g_tick{}, g_hook{};
 
 } // namespace
 
 const wchar_t* x3gps_ini() { return g_ini.c_str(); }
+
+VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
+{
+    if (!vise_host_compatible(host))
+        return VISE_ERR_ABI_MISMATCH;
+    if (!info || g_host)
+        return VISE_ERR_INVALID_ARG;
+    vise_target_image_info_v1 image{sizeof image};
+    if (host->target_image(host->ctx, &image) != VISE_OK || image.image_size != native_lock::kImageSize)
+        return VISE_ERR_NOT_SUPPORTED; // not the 1.0.2.1 title
+    g_base = static_cast<std::uintptr_t>(image.base_address);
+    g_ini = beside(L"x3gps.ini");
+    g_log = _wfopen(beside(L"x3gps.log").c_str(), L"w");
+
+    vise_hook_desc_v1 hook{sizeof hook};
+    hook.target_rva = kStartRouteRva;
+    hook.detour = reinterpret_cast<void*>(&start_route);
+    hook.original = reinterpret_cast<void**>(&g_start_route);
+    hook.expected = kStartRouteBytes;
+    hook.expected_len = kStartRouteStolen;
+    vise_status_t st = VISE_ERR_UNAVAILABLE;
+    for (int i = 0; i < 20 && st == VISE_ERR_UNAVAILABLE; ++i) { // a thread was inside the bytes: try again
+        st = host->register_hook(host->ctx, &hook, &g_hook);
+        if (st == VISE_ERR_UNAVAILABLE)
+            Sleep(50);
+    }
+    if (st != VISE_OK) {
+        log("the route start could not be hooked (%s: another build, or already hooked): x3GPS does nothing", vise_status_name(st));
+        return st;
+    }
+    st = host->register_tick(host->ctx, &on_vise_tick, nullptr, &g_tick);
+    if (st != VISE_OK) {
+        log("no tick from VISE (%s): route rules only, no better side, no minimap zoom", vise_status_name(st));
+    }
+
+    const char* name = "x3GPS";
+    const char* version = X3GPS_VERSION;
+    *info = {sizeof *info, VISE_ABI_MAJOR, VISE_ABI_MINOR, {name, std::strlen(name)}, {version, std::strlen(version)}, {"zenaura-eng", 11}};
+    g_host = host;
+    log("x3GPS " X3GPS_VERSION ": improving waypoint routes");
+    return VISE_OK;
+}
+
+// The route hook is taken out by VISE itself; a game thread may still be inside it, so nothing it
+// uses is freed here, and the module stays loaded.
+VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
+{
+    if (host == g_host && g_tick.id)
+        host->unregister_tick(host->ctx, g_tick);
+}
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*)
 {
     if (reason == DLL_PROCESS_ATTACH) {
         g_self = self;
         DisableThreadLibraryCalls(self);
-        if (HANDLE thread = CreateThread(nullptr, 0, &start, nullptr, 0, nullptr))
-            CloseHandle(thread);
     }
     return TRUE;
 }
