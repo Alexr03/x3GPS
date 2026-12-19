@@ -743,6 +743,14 @@ std::atomic<bool> g_tick_seen[std::size(kTickNatives)] = {};
 std::atomic_flag g_ticking = ATOMIC_FLAG_INIT;
 std::atomic<std::uint64_t> g_ticked{0};
 
+void tick()
+{
+    test_pin();
+    small_bike(); // before on_tick, which plans again when it changes the settings
+    on_tick();
+    minimap();
+}
+
 void tick_from(void* caller, int which)
 {
     static thread_local bool inside = false; // the tick calls natives itself
@@ -755,10 +763,7 @@ void tick_from(void* caller, int which)
     inside = true;
     if (!g_tick_seen[which].exchange(true))
         log("ticks come from %s", kTickNatives[which].name);
-    test_pin();
-    small_bike(); // before on_tick, which plans again when it changes the settings
-    on_tick();
-    minimap();
+    tick();
     inside = false;
     g_ticking.clear();
 }
@@ -773,6 +778,35 @@ template <int N> void tick_hook(Frame* frame)
 constexpr Handler kTickHooks[std::size(kTickNatives)] = {&tick_hook<0>, &tick_hook<1>, &tick_hook<2>};
 
 HMODULE g_self = nullptr;
+using ScriptWait = void (*)(DWORD);
+using ScriptRegister = void (*)(HMODULE, void (*)());
+ScriptWait g_vice_wait = nullptr;
+
+void vice_script()
+{
+    log("ticks come from ViceHook's script thread");
+    for (;;) {
+        if (!g_dead)
+            tick();
+        g_vice_wait(16);
+    }
+}
+
+bool register_with_vicehook()
+{
+    const HMODULE vice = GetModuleHandleW(L"ViceHook.dll");
+    if (!vice)
+        return false;
+    const FARPROC wait = GetProcAddress(vice, "scriptWait");
+    const FARPROC register_script = GetProcAddress(vice, "scriptRegister");
+    if (!wait || !register_script)
+        return false;
+    g_vice_wait = std::bit_cast<ScriptWait>(wait);
+    log("x3GPS " X3GPS_VERSION ": using ViceHook for script ticks");
+    std::bit_cast<ScriptRegister>(register_script)(g_self, &vice_script);
+    return true;
+}
+
 std::wstring beside(const wchar_t* file)
 {
     wchar_t path[MAX_PATH];
@@ -802,6 +836,12 @@ DWORD WINAPI start(void*)
     if (!g_start_route) {
         log("the route start is not the expected code (another build, or already hooked): x3GPS does nothing");
         return 0;
+    }
+    // Let the launcher load ViceHook before falling back to standalone hooks.
+    for (int attempt = 0; attempt < 40; ++attempt) {
+        if (register_with_vicehook())
+            return 0;
+        Sleep(50);
     }
     int ticks = 0;
     for (std::size_t i = 0; i < std::size(kTickNatives); ++i) {
