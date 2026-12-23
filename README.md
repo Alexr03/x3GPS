@@ -8,6 +8,7 @@
 
 x3GPS makes the map's GPS take a sensible way to your waypoint, lays arrows on the road along
 the route, and lets you set the minimap's zoom. It is one DLL with its own in-game menu: no script extender, nothing else to install.
+On Linux it also runs as a native PengVIn mod (mod ABI 1.6): see [`linux/README.md`](linux/README.md).
 
 <p align="center"><img src="docs/x3gps-menu.png" alt="The x3GPS menu" width="460"></p>
 
@@ -79,6 +80,17 @@ x3GPS, delete `x3GPS.dll`, and `x3gps.ini` and `x3gps.log` beside it.
 
 x3GPS is for game build 1.0.2.1. On any other build it does nothing and says so in `x3gps.log`.
 
+### Linux (PengVIn)
+
+PengVIn does not load `.dll` mods. It has its own version of this mod in [`linux`](linux/README.md): a native Linux mod (`x3gps.so`, PengVIn ABI 1.6) with the same routing rules, route arrows and minimap zoom.
+
+```sh
+scripts/pengvin/build.sh
+scripts/pengvin/package.sh
+```
+
+Copy `dist/x3gps/` into PengVIn's mods folder and enable it in the Mods tab. Needs PengVIn 0.3.1 or newer. Settings live in **Pause → Settings → PengVIn → Mods** (persisted in `.pengvin/config/x3gps.toml`); the menu opens with Home and can be rebound under Hotkeys. The Windows `x3gps.ini`, x3Console integration and research switches are not used on Linux; details are in [`linux/README.md`](linux/README.md).
+
 ## The menu
 
 | Key | Does |
@@ -112,6 +124,8 @@ are on a highway and there is no other way, the route uses the highway after all
 The menu saves to `x3gps.ini`, beside the DLL (it makes the file when you first change a setting;
 [the one in the repository](config/x3gps.ini) has every setting with a note). You can edit it by hand too; a change takes effect
 within half a second.
+
+On Linux/PengVIn the same settings are PengVIn typed settings under **Pause → Settings → PengVIn → Mods**, saved in `<mods>/.pengvin/config/x3gps.toml`; the menu rows and defaults are the same, and the open key is the `open_menu` action (Home by default, rebindable).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -157,7 +171,7 @@ cmake -S . -B build -A x64
 cmake --build build --config Release
 ```
 
-The DLL is `build\Release\x3GPS.dll`. [docs/gps-notes.md](docs/gps-notes.md) explains how x3GPS
+The DLL is `build\Release\x3GPS.dll`. On Linux/PengVIn the mod is built with `scripts/pengvin/build.sh` (requirements and tests in [`linux/README.md`](linux/README.md)). [docs/gps-notes.md](docs/gps-notes.md) explains how x3GPS
 works and what is known of the game's GPS.
 
 ## Releases
@@ -173,3 +187,7 @@ chevron's colour names, where the route's points are) was learnt from
 [Route Arrows](https://github.com/SpysyWeeb/route-arrows) by SpysyWeeb, also MIT; the arrows' code
 here is x3GPS's own. The title above is set in Chakra Petch and Barlow, both under the SIL
 Open Font License.
+
+The Linux/PengVIn port files (`linux/`, `scripts/pengvin/`) are GPL-3.0-or-later because the
+vendored PengVIn header (`linux/include/pengvin_mod.h`) is GPL-3.0-or-later; see
+[`linux/LICENSE`](linux/LICENSE). The upstream Windows mod's MIT licence is unchanged.

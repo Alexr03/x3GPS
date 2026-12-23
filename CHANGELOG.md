@@ -4,6 +4,16 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
+## Unreleased
+
+### Added
+
+- **PengVIn (Linux) native mod.** A native Linux version of x3GPS under `linux/` for PengVIn
+  0.3.1+ (mod ABI 1.6), for the same Xbox 1.0.2.1 build: the same routing rules and better-side
+  search, route arrows and minimap zoom, settings in PengVIn's Mods page and the in-game menu as
+  an overlay panel. Built with `scripts/pengvin/build.sh`, tested with `scripts/pengvin/test.sh`;
+  see `linux/README.md`.
+
 ## 0.3.2
 
 ### Added
