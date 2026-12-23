@@ -1,0 +1,7 @@
+name = "x3GPS"
+version = "0.3.2"
+author = "Alexr03 (Linux/PengVIn port: George)"
+description = "Better GPS navigation: sensible waypoint routes, route arrows on the road and minimap zoom. PengVIn native Linux port of x3GPS."
+library = "x3gps.so"
+enabled = false
+abi = "1.6"
