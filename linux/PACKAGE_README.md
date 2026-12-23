@@ -47,7 +47,7 @@ A recording of the game alone does not show the menu panel.
 - Another GPS/route mod may conflict; the log names refused hooks.
 - Log: `<mods>/.pengvin/logs/x3gps.log`.
 
-Credits: original x3GPS by Alexr03 (MIT); Linux/PengVIn port by George
+Credits: original x3GPS by Alexr03 (MIT); Linux/PengVIn port by Gegude
 (GPL-3.0-or-later, see `linux/LICENSE` in the repository). The route-arrows
 knowledge is from Route Arrows by SpysyWeeb (MIT). Free fan-made mod, not
 affiliated with Rockstar Games or Take-Two.

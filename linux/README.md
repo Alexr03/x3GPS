@@ -232,7 +232,7 @@ pushes or touches `main`. After an upstream release, re-check the RVAs in
 
 - Original Windows mod and `src/` implementation: Alexr03
   ([x3GPS](https://github.com/Alexr03/x3GPS), MIT).
-- Linux/PengVIn port: George.
+- Linux/PengVIn port: Gegude.
 - Route arrows knowledge from Route Arrows by SpysyWeeb (MIT).
 - `linux/include/pengvin_mod.h` is from PengVIn 0.3.1 (`pengvin-mod` crate,
   GPL-3.0-or-later). The Linux port files (`linux/`, `scripts/pengvin/`) are
