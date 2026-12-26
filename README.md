@@ -78,6 +78,9 @@ still.
 
 AmericasLauncher can do this for you: Mods, Browse Portwatch mods, x3GPS, Review install.
 
+**Linux:** GegudeBR maintains a separate port for PengVIn,
+[x3gps-pengvin](https://github.com/GegudeBR/x3gps-pengvin). Please report problems with it there.
+
 To update, drag the new `x3GPS.dll` over the old one; your settings in `x3gps.ini` stay. To remove
 x3GPS, delete `x3GPS.dll`, and `x3gps.ini` and `x3gps.log` beside it.
 
