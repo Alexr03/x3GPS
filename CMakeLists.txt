@@ -29,3 +29,11 @@ target_compile_options(menu_test PRIVATE /W4 /permissive- /utf-8 /wd4505)
 target_compile_definitions(menu_test PRIVATE _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE X3GPS_VERSION="${PROJECT_VERSION}")
 target_link_libraries(menu_test PRIVATE user32 gdi32 gdiplus)
 add_test(NAME menu COMMAND menu_test)
+
+# Finding a converted, larger title, tried on a program that is that large itself.
+add_executable(title_test tests/title_test.cpp)
+target_include_directories(title_test PRIVATE vendor)
+target_compile_features(title_test PRIVATE cxx_std_20)
+target_compile_options(title_test PRIVATE /W4 /permissive- /utf-8)
+target_link_libraries(title_test PRIVATE psapi)
+add_test(NAME title COMMAND title_test)

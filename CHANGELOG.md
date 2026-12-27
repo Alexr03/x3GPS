@@ -24,6 +24,12 @@ branch.
   colour, and a line at the bottom says what the chosen option does. Options that do nothing
   because the arrows are off are greyed out. Your settings and `x3gps.ini` stay as they are.
 
+### Fixed
+
+- **The native versions of larp-more-better 0.9 and Tequila 0.7.** They run a converted, larger copy
+  of the game, which x3GPS did not recognise, so it did nothing. It now knows the game by its code.
+  Thanks to @igorfradi, who found this and fixed it first in their fork.
+
 ## 0.3.3
 
 ### Added
