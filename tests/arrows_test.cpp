@@ -41,6 +41,7 @@ bool slot_flag(std::uint32_t, int) { return false; }
 
 enum class Wheel { Unknown, Other, Player };
 Wheel g_wheel = Wheel::Player;
+std::uint64_t g_vehicle[2]{};
 #include "arrows.inc"
 
 int g_failed = 0;
@@ -86,6 +87,40 @@ int main()
     expect(off > 50.0f, "a point is not found outside the stretch looked at");
     along_line({40.0f, 0.0f, 50.0f}, 0.0f, end, off);
     expect(off > 1e6f, "nothing at that height: far off");
+
+    // The turns, from directions like the game's: {point, points, kind, side}.
+    const GpsTurn turns[] = {{0, 2, 0, 0}, {1, 2, 2, kGpsLeft}, {2, 2, 3, kGpsRight}, {3, 2, 9, kGpsLeft}, {4, 1, 2, 0}, {5, 1, 7, kGpsLeft}, {99, 2, 2, kGpsLeft}};
+    find_turns(turns, static_cast<std::uint32_t>(std::size(turns)));
+    expect(g_turn_n == 2, "only the directions that turn count");
+    expect(near_to(g_turns[0].s, 100.0f) && g_turns[0].side == 1 && !g_turns[0].keep, "a left turn 100 m along");
+    expect(near_to(g_turns[1].s, 200.0f) && g_turns[1].side == -1 && g_turns[1].keep, "a keep right 200 m along");
+
+    // The sign over the left turn, come to eastwards: pointing north, facing back west.
+    IconDesc d{};
+    expect(pose_sign(g_turns[0], d) && near_to(d.x[0], 0.0f) && near_to(d.x[1], 1.0f) && near_to(d.y[0], -1.0f), "the sign points left and faces the driver");
+    expect(pose_sign(g_turns[1], d) && d.x[0] > 0.7f && d.x[2] > 0.7f && near_to(d.y[1], -1.0f), "a keep right points up and right");
+
+    // The signal, at 10 m/s: 40 m before the turn.
+    Signal signal_now;
+    choose_signal(signal_now, {50, 0, 0}, 50.0f, 0.0f, 10.0f);
+    expect(signal_now.side == 0, "50 m before the turn: not yet");
+    choose_signal(signal_now, {65, 0, 0}, 65.0f, 0.0f, 10.0f);
+    expect(signal_now.side == 1, "35 m before the turn: left");
+    choose_signal(signal_now, {65, 0, 0}, 65.0f, 0.0f, 0.0f);
+    expect(signal_now.side == 1, "stopped at the lights: still left");
+    choose_signal(signal_now, {100, 10, 0}, 110.0f, 0.0f, 10.0f);
+    expect(signal_now.side == 1, "in the turn: still left");
+    choose_signal(signal_now, {100, 20, 0}, 120.0f, 0.0f, 10.0f);
+    expect(signal_now.side == 0, "through the turn: off");
+    choose_signal(signal_now, {100, 30, 0}, 130.0f, 0.0f, 30.0f);
+    expect(signal_now.side == -1, "faster, the next one is signalled from further away");
+    choose_signal(signal_now, {150, 30, 0}, 130.0f, 50.0f, 30.0f);
+    expect(signal_now.side == 0, "off the route: off");
+    const GpsTurn u_turn[] = {{1, 1, 6, kGpsLeft}, {1, 2, 6, kGpsLeft}};
+    find_turns(u_turn, 2);
+    expect(g_turn_n == 1, "a U-turn given as two directions is one turn");
+    find_turns(nullptr, 3);
+    expect(g_turn_n == 0, "no directions: no turns");
 
     // The waypoint's route first, a mission's once the waypoint's has been gone for two seconds.
     expect(followed(false, true, 1000) == kMissionSlot, "no waypoint: the mission's route");

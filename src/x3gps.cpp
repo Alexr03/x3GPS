@@ -169,6 +169,7 @@ std::atomic<bool> g_with_highways{false};
 // as driving, so that the route rules still work without a tick.
 enum class Wheel { Unknown, Other, Player }; // Other: on foot, or a passenger
 std::atomic<Wheel> g_wheel{Wheel::Unknown};
+std::uint64_t g_vehicle[2]{}; // the vehicle the player drives, on the tick only: 0 when not at the wheel
 std::atomic<bool> g_small_bike{false}; // the player's vehicle is a bicycle or a scooter, as the tick last saw
 
 // The handlers of the natives this calls, by address: the mod is for one build anyway.
@@ -758,6 +759,7 @@ void who_drives()
     in.push_u64(0); // the vehicle the player is in now, not the last one
     if (!call(n_vehicle_in, in))
         return;
+    g_vehicle[0] = g_vehicle[1] = 0;
     if (!(in.returns[0] | in.returns[1])) {
         g_wheel = Wheel::Other;
         return;
@@ -765,8 +767,12 @@ void who_drives()
     seat.push_u64(in.returns[0]);
     seat.push_u64(in.returns[1]);
     seat.push_i32(-1); // the driver's
-    if (call(n_seat, seat))
-        g_wheel = seat.returns[0] == me.returns[0] && seat.returns[1] == me.returns[1] ? Wheel::Player : Wheel::Other;
+    if (!call(n_seat, seat))
+        return;
+    const bool player = seat.returns[0] == me.returns[0] && seat.returns[1] == me.returns[1];
+    g_wheel = player ? Wheel::Player : Wheel::Other;
+    if (player)
+        g_vehicle[0] = in.returns[0], g_vehicle[1] = in.returns[1];
 }
 
 // Twice a second: whether the player's vehicle is a bicycle or a scooter. No route is planned on

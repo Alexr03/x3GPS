@@ -29,6 +29,8 @@ Measured in the game: two pins 12 m apart on the same street gave routes of 1321
 - **Route arrows on the road.** While you drive, the game's own race chevrons lie along the route
   to your waypoint, so you can follow it without watching the minimap. Pick their colour, how far
   apart they are and how far ahead they reach, and whether they pulse or lie still.
+- **Floating arrows over turns.** A bigger arrow floats over each turn ahead and points the way.
+- **Automatic turn signals.** Your vehicle signals by itself before a turn on the route.
 - **Minimap zoom.** One zoom on foot and one while driving, from 30% (far) to 300% (close) of the
   game's own.
 
@@ -71,6 +73,17 @@ still.
 - They cost the game little: an arrow is made once and then lies where it is. `x3gps.log` says once
   a minute what x3GPS costs each tick, and how much of that is the arrows.
 
+### Turns
+
+Two switches in the menu's Turns tab, both on to start with:
+
+- **Floating arrows** hang 5 m over the road at each turn, up to 150 m ahead. They point left or
+  right, or half up to one side where you keep left or right at a fork or an exit. They take the
+  arrows' colour, and can be on with the arrows on the road off.
+- **Turn signals** come on four seconds before a turn, a fork, an exit or a U-turn (30 to 150 m,
+  by your speed), stay on while you wait at the lights, and go off once you are through.
+- Both follow the game's own directions for the route, so a bend in the road is not a turn.
+
 ## Install
 
 1. Download the zip from [Releases](https://github.com/Alexr03/x3GPS/releases/latest) and unzip it.
@@ -94,7 +107,7 @@ x3GPS is for game build 1.0.2.1. On any other build it does nothing and says so 
 | Key | Does |
 | --- | --- |
 | Home | Opens and closes the menu |
-| Q, E | Change the tab: Routes, Arrows or Minimap |
+| Q, E | Change the tab: Routes, Arrows, Turns or Minimap |
 | Up, Down | Move between rows |
 | Left, Right, Enter | Change the row |
 | Backspace, Escape | Close |
@@ -116,7 +129,8 @@ A fresh install starts on Smart.
 **Avoid highways**, on the same tab, is not part of a preset: Off, Bicycles and scooters, or Always. When the pin or you
 are on a highway and there is no other way, the route uses the highway after all.
 
-See [Route arrows](#route-arrows) for the Arrows tab.
+See [Route arrows](#route-arrows) for the Arrows tab, and
+[Turns](#turns) for the Turns tab.
 
 ## Settings file
 
@@ -140,6 +154,8 @@ within half a second.
 | `arrows_pulse` | 1 | 1 pulses the arrows in a wave that runs away from you; 0 leaves them still. |
 | `arrows_mission` | 1 | 1 lays them along a mission's route too, when you have no waypoint. |
 | `arrows_mission_colour` | 9 | Their colour there, by the same numbers. |
+| `turn_signs` | 1 | 1 floats a bigger arrow over each turn ahead. Works with `arrows` at 0 too. |
+| `turn_signals` | 1 | 1 works your vehicle's turn signals before each turn of the route. |
 
 ## Good to know
 
@@ -186,6 +202,8 @@ branch named `release/<version>`. The workflow builds the DLL and publishes
 
 MIT, see [LICENSE](LICENSE). How the game's road chevrons work (its icon slots and functions, the
 chevron's colour names, where the route's points are) was learnt from
-[Route Arrows](https://github.com/SpysyWeeb/route-arrows) by SpysyWeeb, also MIT; the arrows' code
+[Route Arrows](https://github.com/SpysyWeeb/route-arrows) by SpysyWeeb, also MIT; where
+the game keeps its directions for a route was learnt from
+[GPS HUD](https://github.com/garuspl/gta6-gps-hud) by garuspl. The arrows' code
 here is x3GPS's own. The title above is set in Chakra Petch and Barlow, both under the SIL
 Open Font License.

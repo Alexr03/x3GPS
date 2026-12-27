@@ -125,6 +125,19 @@ count is at `+0x10`, its points (16 bytes each) from `+0xa0`, its length at `+0x
 request is kept from `+0x2f990`. Slot 0 is the player's destination. `PATH::_GET_VALUE_OF_GPS_SETTING`
 has two settings, 0 and 1; neither chooses the route (setting 1 = 1 leaves no route at all).
 
+**The directions.** A slot also holds the game's own directions for its route: their count is the dword
+at `+0x84` (room for `+0x80`), a pointer to them at `+0x88`. Each is four dwords: the route point where
+it begins, how many points it covers, its kind (0 straight on, 2 turn, 3 keep, 4 and 5 other turns, 6
+U-turn, 7 arrive) and its side (1 right, 2 left, 0 none). The place of the list, the kinds and the sides
+are from GPS HUD by garuspl (github.com/garuspl/gta6-gps-hud), who saw them in the game. The first two
+numbers are read from the title's code at `0x2A7BCE6`, which drops the points driven past: it takes
+their number off the first, and once that is 0 off the second, and removes the direction when the
+second runs out. x3GPS's signs and turn signals come from this list.
+
+**The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`. Read only: it does
+nothing for a vehicle that is gone (the handle is resolved and checked), and setting an indicator that
+is on already changes nothing (`0x6C4F0`), so x3GPS asks again twice a second.
+
 **The search** (read only, by an agent; `%TEMP%` held the dumps). An A* over nodes of `0x3c` bytes
 and links of `0x14`, run backwards from the end node, at `0x531C4A0`; `0x531CA20` expands one link
 and `0x531D860` filters nodes. The cost is time by default: link length x 150 / speed, plus 1125

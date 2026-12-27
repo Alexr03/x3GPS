@@ -48,7 +48,7 @@ constexpr COLORREF kArrowLooks[] = {RGB(168, 84, 243), RGB(240, 240, 240), RGB(2
 constexpr int kArrowColourCount = static_cast<int>(std::size(kArrowColours));
 static_assert(std::size(kArrowLooks) == std::size(kArrowColours));
 
-const wchar_t* const kTabs[] = {L"Routes", L"Arrows", L"Minimap"};
+const wchar_t* const kTabs[] = {L"Routes", L"Arrows", L"Turns", L"Minimap"};
 constexpr int kTabCount = static_cast<int>(std::size(kTabs));
 
 // The menu's options: a new one is a line here, and x3Console's "gps" command has it too. With
@@ -70,14 +70,16 @@ constexpr Row kRows[] = {
     {0, L"Shortest distance", L"Plans by metres. Off plans by time, as the game does.", L"shortest_distance", 0, 0, 1, 1, nullptr, nullptr, nullptr},
     {0, L"Avoid highways", L"Keeps routes off highways, unless there is no other way.", L"avoid_highways", 1, 0, 2, 1, kHighways, nullptr, nullptr},
     {1, L"Route arrows", L"Arrows on the road along your route, while you drive.", L"arrows", 1, 0, 1, 1, nullptr, nullptr, nullptr},
-    {1, L"Colour", L"The arrows' colour. Route is the colour of the minimap's line.", L"arrows_colour", 7, 0, kArrowColourCount - 1, 1, kArrowColours, nullptr, L"arrows"},
+    {1, L"Colour", L"The arrows' colour. Route is the colour of the minimap's line.", L"arrows_colour", 7, 0, kArrowColourCount - 1, 1, kArrowColours, nullptr, nullptr},
     {1, L"Spacing", L"From one arrow to the next. Wider spacing lets them reach further.", L"arrows_spacing", 5, 3, 10, 1, nullptr, L" m", L"arrows"},
     {1, L"Distance", L"How far ahead the arrows reach. At 5 m spacing the game has enough for 320 m.", L"arrows_distance", 200, 50, 600, 50, nullptr, L" m", L"arrows"},
     {1, L"Pulse", L"A wave runs along the arrows, away from you. Off keeps them still.", L"arrows_pulse", 1, 0, 1, 1, nullptr, nullptr, L"arrows"},
-    {1, L"On mission routes", L"Arrows along a mission's route too, when you have no waypoint of your own.", L"arrows_mission", 1, 0, 1, 1, nullptr, nullptr, L"arrows"},
-    {1, L"Mission colour", L"The arrows' colour on a mission's route.", L"arrows_mission_colour", 9, 0, kArrowColourCount - 1, 1, kArrowColours, nullptr, L"arrows"},
-    {2, L"Zoom on foot", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom", 100, 30, 300, 10, nullptr, L"%", nullptr},
-    {2, L"Zoom while driving", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom_driving", 100, 30, 300, 10, nullptr, L"%", nullptr},
+    {1, L"On mission routes", L"Arrows along a mission's route too, when you have no waypoint of your own.", L"arrows_mission", 1, 0, 1, 1, nullptr, nullptr, nullptr},
+    {1, L"Mission colour", L"The arrows' colour on a mission's route.", L"arrows_mission_colour", 9, 0, kArrowColourCount - 1, 1, kArrowColours, nullptr, nullptr},
+    {2, L"Floating arrows", L"Arrows in the air over the turns ahead.", L"turn_signs", 1, 0, 1, 1, nullptr, nullptr, nullptr},
+    {2, L"Automatic turn signals", L"Your vehicle signals by itself before a turn on the route.", L"turn_signals", 1, 0, 1, 1, nullptr, nullptr, nullptr},
+    {3, L"Zoom on foot", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom", 100, 30, 300, 10, nullptr, L"%", nullptr},
+    {3, L"Zoom while driving", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom_driving", 100, 30, 300, 10, nullptr, L"%", nullptr},
 };
 
 constexpr int rows_in(int tab)

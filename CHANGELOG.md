@@ -6,9 +6,20 @@ branch.
 
 ## Unreleased
 
+### Added
+
+- **Floating arrows over turns.** A bigger arrow floats over each turn ahead on your route, up to
+  150 m away, pointing left or right; at a fork or an exit it points half up to the side to keep to.
+  They are in the route arrows' colour, and can be on with the arrows on the road off (#17).
+- **Automatic turn signals.** Your vehicle signals by itself before a turn, a fork, an exit or a
+  U-turn on the route, four seconds ahead (30 to 150 m), and stops once you are through it.
+
+  Both follow the game's own directions for the route, a mission's included when *On mission
+  routes* is on. Where the game keeps those directions was learnt from GPS HUD by garuspl.
+
 ### Changed
 
-- **A new menu.** The options are in three tabs, Routes, Arrows and Minimap, which **Q** and **E**
+- **A new menu.** The options are in four tabs, Routes, Arrows, Turns and Minimap, which **Q** and **E**
   change. Presets and highways show every choice at once, numbers have a slider, colours show the
   colour, and a line at the bottom says what the chosen option does. Options that do nothing
   because the arrows are off are greyed out. Your settings and `x3gps.ini` stay as they are.
