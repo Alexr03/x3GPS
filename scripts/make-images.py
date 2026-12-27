@@ -1,7 +1,7 @@
 # make-images.py FONT_DIR: makes the README's title and menu pictures into docs/.
 #   docs/x3gps-title.png  the title, in Chakra Petch and Barlow (x3Vice's fonts, SIL OFL; FONT_DIR
 #                         is x3Vice's assets/fonts, the fonts themselves are not copied here)
-#   docs/x3gps-menu.png, docs/x3gps-menu-arrows.png  two of the menu's tabs, from build/Release/menu_test.exe
+#   docs/x3gps-menu.png (Routes), docs/x3gps-menu-<tab>.png  the menu's tabs, from build/Release/menu_test.exe
 # Needs Pillow and a Release build. Run again after changing the menu's rows or colours.
 import os, shutil, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont
@@ -33,6 +33,7 @@ title.save(os.path.join(docs, 'x3gps-title.png'))
 root = os.path.dirname(docs)
 with tempfile.TemporaryDirectory() as folder:
     subprocess.run([os.path.join(root, 'build', 'Release', 'menu_test.exe'), folder], check=True)
-    for tab, name in (('Routes', 'x3gps-menu.png'), ('Arrows', 'x3gps-menu-arrows.png')):
+    for tab, name in (('Routes', 'x3gps-menu.png'), ('Arrows', 'x3gps-menu-arrows.png'),
+                      ('Turns', 'x3gps-menu-turns.png'), ('Minimap', 'x3gps-menu-minimap.png')):
         shutil.copy(os.path.join(folder, f'x3gps-menu-{tab}.png'), os.path.join(docs, name))
 print('wrote', docs)
