@@ -4,6 +4,15 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
+## Unreleased
+
+### Fixed
+
+- **Floating arrows and turn signals only at real turns.** They took every left and right in the
+  game's own directions, even where the route runs all but straight, and missed turns the game gives
+  no direction for. They now go by how much the route bends. The floating arrow hangs over the middle
+  of the turn, not where its direction begins (#20).
+
 ## 0.4.0
 
 ### Added

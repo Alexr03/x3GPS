@@ -80,12 +80,13 @@ still.
 
 Two switches in the menu's Turns tab, both on to start with:
 
-- **Floating arrows** hang 5 m over the road at each turn, up to 150 m ahead. They point left or
+- **Floating arrows** hang 5 m over the middle of each turn, up to 150 m ahead. They point left or
   right, or half up to one side where you keep left or right at a fork or an exit. They take the
   arrows' colour, and can be on with the arrows on the road off.
 - **Turn signals** come on four seconds before a turn, a fork, an exit or a U-turn (30 to 150 m,
   by your speed), stay on while you wait at the lights, and go off once you are through.
-- Both follow the game's own directions for the route, so a bend in the road is not a turn.
+- Both go by how much the route bends, and by the game's own directions for it: a gentle bend is
+  not a turn, nor is a fork you drive straight through. A very tight bend counts as one.
 
 ## Install
 

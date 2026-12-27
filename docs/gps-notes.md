@@ -132,7 +132,10 @@ U-turn, 7 arrive) and its side (1 right, 2 left, 0 none). The place of the list,
 are from GPS HUD by garuspl (github.com/garuspl/gta6-gps-hud), who saw them in the game. The first two
 numbers are read from the title's code at `0x2A7BCE6`, which drops the points driven past: it takes
 their number off the first, and once that is 0 off the second, and removes the direction when the
-second runs out. x3GPS's signs and turn signals come from this list.
+second runs out. The list alone is a poor guide to turns (issue 20): it names some where the route runs
+all but straight and leaves some out. So x3GPS's signs and turn signals come from the shape of the route
+(`find_turns` in `src/arrows.inc`), and the list only lowers how much of a bend is a turn: 25 degrees
+near a direction, 50 elsewhere. The degrees are chosen by reasoning, not yet tried on the game's routes.
 
 **The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`, seen working in the
 game on 2026-12-27. Read only: it does

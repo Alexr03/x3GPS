@@ -126,10 +126,17 @@ constexpr int kSignMost = 3;         // chevrons over turns at one time
 constexpr float kSignReach = 150.0f; // metres ahead of the car
 constexpr float kSignSize = 5.0f;    // about 3.5 m wide
 constexpr float kSignHeight = 5.0f;  // above the road
-constexpr float kApproach = 15.0f;   // the way into a turn is taken over this much of the line before it
-constexpr float kSameTurn = 20.0f;   // two directions the same way this close are one turn (a U-turn is given as two)
+constexpr float kTurnReach = 230.0f; // turns are looked for this far along the line, which may begin 80 m behind the car
+constexpr float kBendOver = 15.0f;   // a bend is measured over this much of the line either way
+constexpr float kBendTold = 25.0f;   // degrees that make a turn where the game has a direction,
+constexpr float kBendAlone = 50.0f;  // and where it has none: tighter than a road bends
+constexpr float kToldBefore = 45.0f; // a direction is for the bend within this much after where it begins
+constexpr float kForkBefore = 30.0f, kForkAfter = 40.0f; // a fork's bend is measured over a longer stretch,
+constexpr float kBendFork = 10.0f;   // and this many degrees to its side make it one
+constexpr float kSameTurn = 6.0f;    // a bend broken for less than this is one turn
+constexpr float kSignKept = 30.0f;   // a sign this near stays though its bend is no longer whole on the line
 constexpr float kSignalSeconds = 4.0f, kSignalLeast = 30.0f, kSignalMost = 150.0f; // when to signal, in seconds and metres before a turn
-constexpr float kTurnDone = 15.0f;   // the signal stays on until the car is this far from where the turn began
+constexpr float kTurnDone = 15.0f;   // the signal stays on until the car is this far from the turn
 constexpr float kOffRoute = 25.0f;   // no signals this far from the route
 
 struct ArrowSet {
@@ -148,10 +155,11 @@ struct Arrow {
     int side = 0; // a sign's: which way its turn goes
 };
 struct Turn {
-    Point at;       // where it begins
+    Point at;       // the middle of its bend; for a keep, where the fork begins
     float s = 0.0f; // that, in metres along the line
     int side = 0;   // 1 left, -1 right
     bool keep = false; // keep to that side (a fork, an exit), not a turn
+    float angle = 0.0f; // how much it turns, in degrees
 };
 struct Signal {
     int side = 0; // what to signal: 1 left, -1 right, 0 nothing
@@ -202,25 +210,86 @@ std::uint8_t* route_slot(int slot)
     return first ? first + slot * kGpsSlotSize : nullptr;
 }
 
-// The turns of the route just read into g_line, from the game's own directions.
+// The place `s` metres along the line.
+Point line_point(float s)
+{
+    float* end = g_line_at + g_line_n;
+    const float* next = std::upper_bound(g_line_at + 1, end - 1, s);
+    const int i = static_cast<int>(next - g_line_at) - 1;
+    const float length = g_line_at[i + 1] - g_line_at[i];
+    float t = length > 0.001f ? (s - g_line_at[i]) / length : 0.0f;
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    const Point a = g_line[i], b = g_line[i + 1];
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// How much the line turns at `s`, in degrees, left positive: from the way it runs over the `before` metres
+// up to there to the way it runs over the `after` metres from there. 0 where the line is too short to say.
+float bend(float s, float before, float after)
+{
+    const Point a = line_point(s - before), b = line_point(s), c = line_point(s + after);
+    const float ix = b.x - a.x, iy = b.y - a.y, ox = c.x - b.x, oy = c.y - b.y;
+    if (std::hypot(ix, iy) < 3.0f || std::hypot(ox, oy) < 3.0f)
+        return 0.0f;
+    return std::atan2(ix * oy - iy * ox, ix * ox + iy * oy) * 57.29578f;
+}
+
+// The turns of the route just read into g_line. Its shape says where they are: every stretch that bends
+// enough is one turn, in the middle of the bend. The game's own directions say where a junction is: near
+// one a smaller bend counts. By themselves they are no measure: they name forks the route goes straight
+// through, leave out some turns, and begin before the bend.
 void find_turns(const GpsTurn* list, std::uint32_t count)
 {
     g_turn_n = 0;
-    if (!list || count > kGpsTurnsMost)
+    if (g_line_n < 2)
         return;
-    for (std::uint32_t i = 0; i < count; ++i) {
+    Turn told[kGpsTurnsMost]; // the game's, where they begin
+    int told_n = 0;
+    for (std::uint32_t i = 0; list && count <= kGpsTurnsMost && i < count; ++i) {
         const GpsTurn t = list[i];
-        if (t.point >= static_cast<std::uint32_t>(g_line_n) || t.kind == kGpsStraight || t.kind >= kGpsArrive
-            || (t.side != kGpsLeft && t.side != kGpsRight))
-            continue;
-        const Turn turn{g_line[t.point], g_line_at[t.point], t.side == kGpsLeft ? 1 : -1, t.kind == kGpsKeep};
-        if (g_turn_n && g_turns[g_turn_n - 1].side == turn.side && turn.s - g_turns[g_turn_n - 1].s < kSameTurn)
-            continue;
-        g_turns[g_turn_n++] = turn;
+        if (t.point < static_cast<std::uint32_t>(g_line_n) && t.kind != kGpsStraight && t.kind < kGpsArrive
+            && (t.side == kGpsLeft || t.side == kGpsRight))
+            told[told_n++] = {g_line[t.point], g_line_at[t.point], t.side == kGpsLeft ? 1 : -1, t.kind == kGpsKeep};
     }
+    const float last = (std::min)(g_line_at[g_line_n - 1], kTurnReach);
+    float sum = 0.0f, weight = 0.0f, tail = 0.0f; // the bend being walked through, and where it was last seen
+    for (float s = kBendOver; s <= last; s += 2.0f) {
+        const float angle = bend(s, kBendOver, kBendOver), much = std::fabs(angle);
+        if (much < kBendTold)
+            continue;
+        const Turn* by = std::find_if(told, told + told_n, [&](const Turn& t) { return s > t.s - kBendOver && s < t.s + kToldBefore; });
+        const bool is_told = by < told + told_n, same = g_turn_n && s - tail < kSameTurn;
+        if (!is_told && !same && much < kBendAlone)
+            continue;
+        int side = angle > 0.0f ? 1 : -1;
+        if (much > 150.0f) // back the way it came: the shape does not say which side
+            side = same ? g_turns[g_turn_n - 1].side : is_told ? by->side : side;
+        if (!same || side != g_turns[g_turn_n - 1].side) {
+            if (g_turn_n == static_cast<int>(kGpsTurnsMost))
+                break;
+            g_turns[g_turn_n++] = {{}, s, side, false};
+            sum = weight = 0.0f;
+        }
+        Turn& turn = g_turns[g_turn_n - 1];
+        sum += s * much, weight += much, tail = s;
+        turn.s = sum / weight;
+        turn.at = line_point(turn.s);
+        turn.angle = (std::max)(turn.angle, much);
+    }
+    // The forks and exits where the route does leave the way it was going, but too gently for a turn.
+    const int bends = g_turn_n;
+    for (int i = 0; i < told_n && g_turn_n < static_cast<int>(kGpsTurnsMost); ++i) {
+        Turn t = told[i];
+        t.angle = bend(t.s, kForkBefore, kForkAfter) * static_cast<float>(t.side);
+        if (!t.keep || t.s > last || t.angle < kBendFork
+            || std::any_of(g_turns, g_turns + bends, [&](const Turn& e) { return e.s > t.s - kBendOver && e.s < t.s + kToldBefore; }))
+            continue;
+        g_turns[g_turn_n++] = t;
+    }
+    std::sort(g_turns, g_turns + g_turn_n, [](const Turn& a, const Turn& b) { return a.s < b.s; });
 }
 
-bool same_turn(const Turn& t, int side, Point at) { return t.side == side && flat(t.at, at) < 10.0f; }
+bool same_turn(const Turn& t, int side, Point at) { return t.side == side && flat(t.at, at) < 15.0f; }
 
 // What to signal, the car being `here` metres along the line and `off` from it. Kept through the turn, and
 // kept when the car slows down before it.
@@ -264,19 +333,6 @@ bool read_line(float reach)
     }
     find_turns(*reinterpret_cast<const GpsTurn* const*>(slot + kGpsTurnList), *reinterpret_cast<const std::uint32_t*>(slot + kGpsTurnCount));
     return g_line_n >= 2;
-}
-
-// The place `s` metres along the line.
-Point line_point(float s)
-{
-    float* end = g_line_at + g_line_n;
-    const float* next = std::upper_bound(g_line_at + 1, end - 1, s);
-    const int i = static_cast<int>(next - g_line_at) - 1;
-    const float length = g_line_at[i + 1] - g_line_at[i];
-    float t = length > 0.001f ? (s - g_line_at[i]) / length : 0.0f;
-    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-    const Point a = g_line[i], b = g_line[i + 1];
-    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
 }
 
 // How far along the line the place nearest `q` is, looking only from `least` to `most` metres along
@@ -397,8 +453,9 @@ bool make(Arrow& a, IconDesc& d, float size)
 // no direction there.
 bool pose_sign(const Turn& t, IconDesc& d)
 {
-    const Point before = line_point(t.s - kApproach);
-    const float dx = t.at.x - before.x, dy = t.at.y - before.y, length = std::hypot(dx, dy);
+    const float in = t.keep ? t.s : (std::max)(t.s - kBendOver, kBendOver); // before the bend itself
+    const Point before = line_point(in - kBendOver), on = line_point(in);
+    const float dx = on.x - before.x, dy = on.y - before.y, length = std::hypot(dx, dy);
     if (length < 1.0f)
         return false;
     const float side = static_cast<float>(t.side) * (t.keep ? 0.70710678f : 1.0f) / length;
@@ -601,9 +658,10 @@ void layout_signs(float here)
     for (Arrow& a : g_signs) {
         if (a.slot < 0)
             continue;
-        const Turn* t = std::find_if(g_turns, g_turns + g_turn_n, [&](const Turn& e) { return same_turn(e, a.side, a.anchor); });
-        a.ahead = t < g_turns + g_turn_n ? t->s - here : 0.0f;
-        if (a.ahead < kGone)
+        float off = 0.0f;
+        a.ahead = along_line(a.anchor, here + a.ahead - 30.0f, here + a.ahead + 10.0f, off) - here;
+        const bool turns = std::any_of(g_turns, g_turns + g_turn_n, [&](const Turn& e) { return same_turn(e, a.side, a.anchor); });
+        if (off > kOffLine || a.ahead < kGone || (!turns && a.ahead > kSignKept))
             take(a);
     }
     for (int i = 0; i < g_turn_n && !g_arrows_dead; ++i) {
@@ -616,7 +674,7 @@ void layout_signs(float here)
             break;
         a->ahead = t.s - here;
         if (lay_sign(*a, t))
-            log("sign: %s%s, %.0f m ahead", t.keep ? "keep " : "", t.side > 0 ? "left" : "right", a->ahead);
+            log("sign: %s%s, %.0f degrees, %.0f m ahead", t.keep ? "keep " : "", t.side > 0 ? "left" : "right", t.angle, a->ahead);
     }
 }
 

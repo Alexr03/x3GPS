@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <iterator>
 #include <string>
 
@@ -88,12 +89,55 @@ int main()
     along_line({40.0f, 0.0f, 50.0f}, 0.0f, end, off);
     expect(off > 1e6f, "nothing at that height: far off");
 
-    // The turns, from directions like the game's: {point, points, kind, side}.
-    const GpsTurn turns[] = {{0, 2, 0, 0}, {1, 2, 2, kGpsLeft}, {2, 2, 3, kGpsRight}, {3, 2, 9, kGpsLeft}, {4, 1, 2, 0}, {5, 1, 7, kGpsLeft}, {99, 2, 2, kGpsLeft}};
-    find_turns(turns, static_cast<std::uint32_t>(std::size(turns)));
-    expect(g_turn_n == 2, "only the directions that turn count");
-    expect(near_to(g_turns[0].s, 100.0f) && g_turns[0].side == 1 && !g_turns[0].keep, "a left turn 100 m along");
-    expect(near_to(g_turns[1].s, 200.0f) && g_turns[1].side == -1 && g_turns[1].keep, "a keep right 200 m along");
+    // The turns: from the line's shape, helped by directions like the game's: {point, points, kind, side}.
+    find_turns(nullptr, 3);
+    expect(g_turn_n == 2, "two sharp corners within reach, no directions: two turns");
+    expect(std::fabs(g_turns[0].s - 100.0f) < 1.5f && g_turns[0].side == 1 && !g_turns[0].keep, "a left turn 100 m along");
+    auto draw = [](std::initializer_list<Point> points) {
+        g_line_n = 0;
+        for (const Point& q : points) {
+            g_line[g_line_n] = q;
+            g_line_at[g_line_n] = g_line_n ? g_line_at[g_line_n - 1] + flat(q, g_line[g_line_n - 1]) : 0.0f;
+            ++g_line_n;
+        }
+    };
+    draw({{0, 0}, {60, 0}, {70, 3}, {80, 0}, {90, 3}, {150, 3}});
+    const GpsTurn jogs[] = {{1, 1, 2, kGpsLeft}, {2, 1, 2, kGpsRight}, {3, 1, 3, kGpsLeft}, {4, 1, 3, kGpsRight}};
+    find_turns(jogs, 4);
+    expect(g_turn_n == 0, "lefts and rights on what is nearly a straight line: no turns");
+    draw({{0, 0}, {80, 0}, {150, 49}}); // 35 degrees left
+    find_turns(nullptr, 0);
+    expect(g_turn_n == 0, "a bend in the road is no turn");
+    const GpsTurn before_bend[] = {{0, 1, 0, 0}, {1, 1, 2, kGpsLeft}};
+    find_turns(before_bend, 2);
+    expect(g_turn_n == 1 && g_turns[0].side == 1, "the same bend is one where the game has a direction");
+    draw({{0, 0}, {60, 0}, {80, 0}, {92, 4}, {100, 12}, {104, 24}, {104, 90}}); // a rounded corner, its direction 20 m early
+    const GpsTurn early[] = {{1, 5, 2, kGpsLeft}};
+    find_turns(early, 1);
+    expect(g_turn_n == 1 && flat(g_turns[0].at, {97, 9}) < 4.0f, "the turn is in the middle of the bend, not where its direction begins");
+    draw({{0, 0}, {60, 0}, {60, -30}, {150, -30}}); // right, then left 30 m on
+    find_turns(nullptr, 0);
+    expect(g_turn_n == 2 && g_turns[0].side == -1 && g_turns[1].side == 1, "right, then left at the next corner");
+    draw({{0, 0}, {60, 0}, {60, -30}, {-40, -30}});
+    find_turns(nullptr, 0);
+    expect(g_turn_n == 2 && g_turns[0].side == -1 && g_turns[1].side == -1, "two rights 30 m apart are two turns");
+    draw({{0, 0}, {60, 0}, {0, 0}});
+    const GpsTurn u_turn[] = {{1, 1, 6, kGpsLeft}, {1, 2, 6, kGpsLeft}};
+    find_turns(u_turn, 2);
+    expect(g_turn_n == 1 && g_turns[0].side == 1, "a U-turn is one turn, to the side the game says");
+    draw({{0, 0}, {80, 0}, {150, 0}});
+    const GpsTurn fork[] = {{1, 1, 3, kGpsRight}};
+    find_turns(fork, 1);
+    expect(g_turn_n == 0, "a fork the route goes straight through: no turn");
+    draw({{0, 0}, {80, 0}, {150, -18}}); // 14 degrees right
+    find_turns(fork, 1);
+    expect(g_turn_n == 1 && g_turns[0].keep && g_turns[0].side == -1 && near_to(g_turns[0].s, 80.0f), "an exit is a keep right, where it begins");
+
+    // 100 m east, a left turn, 100 m north, a keep right.
+    draw({{0, 0}, {100, 0}, {100, 100}, {130, 200}});
+    const GpsTurn turns[] = {{0, 1, 0, 0}, {1, 1, 2, kGpsLeft}, {2, 1, 3, kGpsRight}, {3, 1, 7, kGpsLeft}, {99, 2, 2, kGpsLeft}};
+    find_turns(turns, 5);
+    expect(g_turn_n == 2 && g_turns[1].keep && g_turns[1].side == -1, "a left turn, then a keep right");
 
     // The sign over the left turn, come to eastwards: pointing north, facing back west.
     IconDesc d{};
@@ -116,11 +160,6 @@ int main()
     expect(signal_now.side == -1, "faster, the next one is signalled from further away");
     choose_signal(signal_now, {150, 30, 0}, 130.0f, 50.0f, 30.0f);
     expect(signal_now.side == 0, "off the route: off");
-    const GpsTurn u_turn[] = {{1, 1, 6, kGpsLeft}, {1, 2, 6, kGpsLeft}};
-    find_turns(u_turn, 2);
-    expect(g_turn_n == 1, "a U-turn given as two directions is one turn");
-    find_turns(nullptr, 3);
-    expect(g_turn_n == 0, "no directions: no turns");
 
     // The waypoint's route first, a mission's once the waypoint's has been gone for two seconds.
     expect(followed(false, true, 1000) == kMissionSlot, "no waypoint: the mission's route");
