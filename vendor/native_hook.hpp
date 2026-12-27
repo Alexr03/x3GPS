@@ -37,8 +37,28 @@ constexpr std::uint64_t kLeaveHash = 0xb8bc7d657ad0b291ULL;
 // `ctx` is only a call context when it is one.
 using Callback = void (*)(std::uintptr_t return_address, const std::uint64_t* const* ctx);
 
-// Where the title's image is mapped, or 0.
-inline std::uintptr_t title_base()
+namespace detail {
+inline bool matches(const std::uint8_t* at, std::size_t count, std::uint64_t expected)
+{
+    std::uint64_t hash = 0xcbf29ce484222325ULL;
+    for (std::size_t i = 0; i < count; ++i)
+        hash = (hash ^ at[i]) * 0x100000001b3ULL;
+    return hash == expected;
+}
+
+inline bool readable(const std::uint8_t* at, std::size_t count)
+{
+    MEMORY_BASIC_INFORMATION region{};
+    return VirtualQuery(at, &region, sizeof region) && region.State == MEM_COMMIT && !(region.Protect & (PAGE_NOACCESS | PAGE_GUARD))
+        && at + count <= static_cast<const std::uint8_t*>(region.BaseAddress) + region.RegionSize;
+}
+} // namespace detail
+
+// Where the title's image is mapped, or 0. It is known by its size, or, when it is larger, by its
+// code: the `count` bytes at `rva` have the hash `expected`. The native versions of larp-more-better
+// 0.9 and Tequila 0.7 run a converted copy of the title with sections added behind it, so the size
+// differs while the code stays where it was. (Found, and first fixed, by igorfradi in their fork.)
+inline std::uintptr_t title_base(std::uint32_t rva, std::size_t count, std::uint64_t expected)
 {
     HMODULE modules[1024];
     DWORD bytes = 0;
@@ -46,10 +66,20 @@ inline std::uintptr_t title_base()
         return 0;
     for (DWORD i = 0; i < bytes / sizeof(HMODULE); ++i) {
         MODULEINFO info{};
-        if (GetModuleInformation(GetCurrentProcess(), modules[i], &info, sizeof info) && info.SizeOfImage == kImageSize)
+        if (!GetModuleInformation(GetCurrentProcess(), modules[i], &info, sizeof info) || info.SizeOfImage < kImageSize)
+            continue;
+        const auto* code = static_cast<const std::uint8_t*>(info.lpBaseOfDll) + rva;
+        if (info.SizeOfImage == kImageSize || (detail::readable(code, count) && detail::matches(code, count, expected)))
             return reinterpret_cast<std::uintptr_t>(info.lpBaseOfDll);
     }
     return 0;
+}
+
+// The size of the image mapped at `base`, as Windows has it.
+inline std::uint32_t image_size(std::uintptr_t base)
+{
+    MODULEINFO info{};
+    return GetModuleInformation(GetCurrentProcess(), reinterpret_cast<HMODULE>(base), &info, sizeof info) ? info.SizeOfImage : kImageSize;
 }
 
 // Whether `return_address` lies in the handler that starts at `handler_rva`. Handlers take the lock
@@ -89,14 +119,6 @@ inline void on_leave()
     --depth;
     if (after && depth < 8)
         after(frames[depth].return_address, frames[depth].ctx);
-}
-
-inline bool matches(const std::uint8_t* at, std::size_t count, std::uint64_t expected)
-{
-    std::uint64_t hash = 0xcbf29ce484222325ULL;
-    for (std::size_t i = 0; i < count; ++i)
-        hash = (hash ^ at[i]) * 0x100000001b3ULL;
-    return hash == expected;
 }
 
 // Executable memory within reach of a 32-bit relative jump from `target`.
