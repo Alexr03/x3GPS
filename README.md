@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="https://github.com/Alexr03/x3GPS/releases/latest"><img src="https://img.shields.io/github/v/release/Alexr03/x3GPS?color=008cff&label=download" alt="Latest release"></a>
+  <img src="https://img.shields.io/github/downloads/Alexr03/x3GPS/total?color=008cff" alt="Total downloads">
   <img src="https://img.shields.io/badge/game%20build-1.0.2.1-008cff" alt="Game build 1.0.2.1">
   <img src="https://img.shields.io/badge/license-MIT-008cff" alt="MIT licence">
 </p>
