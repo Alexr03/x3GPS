@@ -4,6 +4,15 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
+## Unreleased
+
+### Changed
+
+- **A new menu.** The options are in three tabs, Routes, Arrows and Minimap, which **Q** and **E**
+  change. Presets and highways show every choice at once, numbers have a slider, colours show the
+  colour, and a line at the bottom says what the chosen option does. Options that do nothing
+  because the arrows are off are greyed out. Your settings and `x3gps.ini` stay as they are.
+
 ## 0.3.3
 
 ### Added

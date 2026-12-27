@@ -1,0 +1,92 @@
+// A check of the menu without the game: `ctest` in the build folder runs it. Its settings go to a
+// file of its own in the temporary folder. "menu_test <folder>" also draws each tab there.
+#include "../src/menu.cpp"
+
+#include <string>
+
+namespace {
+
+std::wstring g_file;
+int g_failed = 0;
+
+void check(bool good, const char* what, const wchar_t* row = L"")
+{
+    if (!good) {
+        std::printf("FAILED: %s %ls\n", what, row);
+        ++g_failed;
+    }
+}
+
+void picture(const std::wstring& folder, const wchar_t* name)
+{
+    const RECT all{0, 0, kWidth * 2, kHeight * 2};
+    const HDC screen = GetDC(nullptr), dc = CreateCompatibleDC(screen);
+    const HBITMAP bitmap = CreateCompatibleBitmap(screen, all.right, all.bottom);
+    const HGDIOBJ old = SelectObject(dc, bitmap);
+    draw(dc, all);
+    SelectObject(dc, old);
+    CLSID png;
+    CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}", &png); // GDI+'s own PNG encoder
+    const std::wstring file = folder + L"\\x3gps-menu-" + name + L".png";
+    check(Gdiplus::Bitmap(bitmap, nullptr).Save(file.c_str(), &png) == Gdiplus::Ok, "could not write", file.c_str());
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+}
+
+} // namespace
+
+const wchar_t* x3gps_ini() { return g_file.c_str(); }
+
+int wmain(int count, wchar_t** args)
+{
+    wchar_t folder[MAX_PATH];
+    GetTempPathW(MAX_PATH, folder);
+    g_file = std::wstring(folder) + L"x3gps-menu-test-" + std::to_wstring(GetCurrentProcessId()) + L".ini";
+
+    check(preset() == 1, "a fresh install is not on Smart");
+    for (const Row& row : kRows) {
+        check(value_of(row) == row.otherwise, "does not start at its default:", row.label);
+        for (int by : {1, -1})
+            for (int i = 0; i < 40; ++i) {
+                change(row, by);
+                check(value_of(row) >= row.least && value_of(row) <= row.most, "left its range:", row.label);
+            }
+        if (!row.choices && !is_switch(row)) {
+            check(value_of(row) == row.least, "does not stop at its least:", row.label);
+            set(row.setting, row.least + 1); // off the steps, as the console can put it
+            change(row, -1);
+            check(value_of(row) == row.least, "does not step back onto its steps:", row.label);
+        }
+        if (row.setting)
+            set(row.setting, 9999);
+        value_of(row); // a value no menu wrote
+        check(!row.choices || value_of(row) <= row.most, "takes a choice it has no name for:", row.label);
+        if (row.setting)
+            set(row.setting, row.otherwise);
+    }
+    for (int p = 0; p < kPresetCount; ++p) {
+        choose_preset(p);
+        check(preset() == p, "is not the preset chosen:", kPresets[p].name);
+    }
+    choose_preset(1);
+    gps_command("arrows_spacing 99", nullptr);
+    check(get(L"arrows_spacing", 0) == 10, "the console's value is not held to the range");
+    set(L"arrows_spacing", 5);
+
+    ULONG_PTR shapes = 0;
+    const Gdiplus::GdiplusStartupInput input;
+    Gdiplus::GdiplusStartup(&shapes, &input, nullptr);
+    if (count > 1) {
+        set(L"minimap_zoom_driving", 70);
+        for (g_tab = 0; g_tab < kTabCount; ++g_tab)
+            picture(args[1], kTabs[g_tab]);
+        g_tab = 1, g_row = 2;
+        set(L"arrows", 0);
+        picture(args[1], L"off");
+    }
+    Gdiplus::GdiplusShutdown(shapes);
+    DeleteFileW(g_file.c_str());
+    std::puts(g_failed ? "menu: failed" : "menu: ok");
+    return g_failed != 0;
+}

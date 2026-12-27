@@ -11,7 +11,10 @@
 x3GPS makes the map's GPS take a sensible way to your waypoint, lays arrows on the road along
 the route, and lets you set the minimap's zoom. It is one DLL with its own in-game menu: no script extender, nothing else to install.
 
-<p align="center"><img src="docs/x3gps-menu.png" alt="The x3GPS menu" width="460"></p>
+<p align="center">
+  <img src="docs/x3gps-menu.png" alt="The menu's Routes tab" width="425">
+  <img src="docs/x3gps-menu-arrows.png" alt="The menu's Arrows tab" width="425">
+</p>
 
 ## What it does
 
@@ -19,10 +22,10 @@ The game's GPS only plans legal routes, and it aims at the road lane nearest you
 few metres to the wrong side of a street and it sends you round the block to arrive on that side.
 Measured in the game: two pins 12 m apart on the same street gave routes of 1321 m and 2637 m.
 
-- **Allow wrong-way roads.** The route may go against one-way streets.
-- **Route to the better side of the pin.** If a spot a few metres from your pin can be reached by a
+- **Wrong-way roads.** The route may go against one-way streets.
+- **Better side of the pin.** If a spot a few metres from your pin can be reached by a
   much shorter route, the route goes there. Your pin stays where you put it.
-- **Shortest distance, not quickest.** Plans by metres, not by time.
+- **Shortest distance.** Plans by metres, not by time.
 - **Route arrows on the road.** While you drive, the game's own race chevrons lie along the route
   to your waypoint, so you can follow it without watching the minimap. Pick their colour, how far
   apart they are and how far ahead they reach, and whether they pulse or lie still.
@@ -54,13 +57,13 @@ still.
 
 | Menu row | Choices | Starts at |
 | --- | --- | --- |
-| Route arrows on the road | On, Off | On |
-| Arrow colour | Route (the minimap line's colour), White, Yellow, Orange, Red, Pink, Purple, Blue, Green, Race pink (the game's own) | Blue |
-| Arrow spacing | 3 to 10 m from one arrow to the next | 5 m |
-| Arrow distance | 50 to 600 m ahead of you | 200 m |
-| Arrows pulse | On: a wave that runs away from you. Off: the arrows lie still | On |
-| Arrows on mission routes | On, Off: arrows along a mission's route when you have no waypoint | On |
-| Mission arrow colour | The same colours | Race pink |
+| Route arrows | On, Off | On |
+| Colour | Route (the minimap line's colour), White, Yellow, Orange, Red, Pink, Purple, Blue, Green, Race pink (the game's own) | Blue |
+| Spacing | 3 to 10 m from one arrow to the next | 5 m |
+| Distance | 50 to 600 m ahead of you | 200 m |
+| Pulse | On: a wave that runs away from you. Off: the arrows lie still | On |
+| On mission routes | On, Off: arrows along a mission's route when you have no waypoint | On |
+| Mission colour | The same colours | Race pink |
 
 - The colours are the game's own, so they follow its colour-blind settings.
 - The game has about 67 arrows to give, so 5 m apart they reach 320 m however far the distance is
@@ -91,13 +94,15 @@ x3GPS is for game build 1.0.2.1. On any other build it does nothing and says so 
 | Key | Does |
 | --- | --- |
 | Home | Opens and closes the menu |
+| Q, E | Change the tab: Routes, Arrows or Minimap |
 | Up, Down | Move between rows |
 | Left, Right, Enter | Change the row |
 | Backspace, Escape | Close |
 
-While the menu is open, these keys do not reach the game.
+While the menu is open, these keys do not reach the game. The line under the rows says what the
+chosen one does.
 
-The first row steps through four presets of the routing switches:
+The Routes tab's first row steps through four presets of the routing switches:
 
 | Preset | Wrong-way roads | Better side | Plans by |
 | --- | --- | --- | --- |
@@ -108,12 +113,10 @@ The first row steps through four presets of the routing switches:
 
 A fresh install starts on Smart.
 
-**Avoid highways** is a row of its own: Off, Bicycles and scooters, or Always. When the pin or you
+**Avoid highways**, on the same tab, is not part of a preset: Off, Bicycles and scooters, or Always. When the pin or you
 are on a highway and there is no other way, the route uses the highway after all.
 
-**Route arrows** have seven rows: on or off, colour, spacing, distance, pulse, and mission routes
-and their colour. See
-[Route arrows](#route-arrows) for what each does.
+See [Route arrows](#route-arrows) for the Arrows tab.
 
 ## Settings file
 
