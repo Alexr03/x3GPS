@@ -134,7 +134,8 @@ numbers are read from the title's code at `0x2A7BCE6`, which drops the points dr
 their number off the first, and once that is 0 off the second, and removes the direction when the
 second runs out. x3GPS's signs and turn signals come from this list.
 
-**The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`. Read only: it does
+**The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`, seen working in the
+game on 2026-12-27. Read only: it does
 nothing for a vehicle that is gone (the handle is resolved and checked), and setting an indicator that
 is on already changes nothing (`0x6C4F0`), so x3GPS asks again twice a second.
 

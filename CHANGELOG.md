@@ -4,7 +4,7 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
-## Unreleased
+## 0.4.0
 
 ### Added
 
@@ -28,6 +28,7 @@ branch.
 
 - **The native versions of larp-more-better 0.9 and Tequila 0.7.** They run a converted, larger copy
   of the game, which x3GPS did not recognise, so it did nothing. It now knows the game by its code.
+  **This has not been tried on either one yet**: if you use one, please say in #18 whether it works.
   Thanks to @igorfradi, who found this and fixed it first in their fork.
 
 ## 0.3.3
