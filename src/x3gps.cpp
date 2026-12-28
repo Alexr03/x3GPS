@@ -7,7 +7,10 @@
 // game asks for the waypoint's route, this mod asks for routes to points round the pin as well,
 // in a route slot the game leaves unused, and re-aims the waypoint's route at the best of them. The
 // pin itself stays where the player put it.
+#pragma warning(push)
+#pragma warning(disable : 4334) // its 1u << n, n at most 15, as an index
 #include "gps-tools/router.h" // GPS-Tools by Broekmans, MIT: the search past stops and round areas. First: windows.h makes "small" a macro
+#pragma warning(pop)
 using fc::Dir;               // along.h takes it from there
 #include "gps-tools/along.h"
 
