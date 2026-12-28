@@ -156,7 +156,10 @@ const Row& row_at(int tab, int n)
 // What an option does, in the words under the rows.
 void describe(const Row& row, wchar_t* out, std::size_t size)
 {
-    if (row.act == Do::Drive) {
+    const bool stops = row.tab == 1, clicks = row.choices == kClicks;
+    if (stops && (x3gps_stops() == kStopsOff || (clicks && x3gps_stops() == kStopsNoClicks))) {
+        std::swprintf(out, size, L"Does not work here: something else has changed this part of the game. x3gps.log says what.");
+    } else if (row.act == Do::Drive) {
         const wchar_t* const kSaid[] = {L"The game drives your route, with the normal camera. Steer or hold the brake to take over.",
                                         L"On. Steer or hold the brake to take over.", L"Get in the driver's seat first.", L"Set a waypoint first.",
                                         L"The game does not drive this vehicle, or not from here."};

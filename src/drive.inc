@@ -89,6 +89,8 @@ void drive_tick()
     static std::uint64_t last = 0;
     const std::uint64_t now = GetTickCount64(), gone = now - last;
     last = now;
+    if (Do wanted = Do::Drive; g_do.compare_exchange_strong(wanted, Do::Nothing))
+        drive_switch();
     if (!g_auto)
         return;
     if (gone > 250) { // paused, or the map was open: that time does not count

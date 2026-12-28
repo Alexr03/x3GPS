@@ -38,7 +38,9 @@ std::vector<fc::HeatArea> g_heat_read;
 
 template <std::size_t N> bool all_code(const Code (&codes)[N])
 {
-    return std::all_of(std::begin(codes), std::end(codes), [](const Code& c) { return is_code(c.rva, c.bytes, c.count); });
+    return std::all_of(std::begin(codes), std::end(codes), [](const Code& c) {
+        return c.rva == kFactionIsRva || c.rva == kClockNowRva ? is_function(c.rva, c.bytes, c.count) : is_code(c.rva, c.bytes, c.count);
+    });
 }
 
 void install_heat()

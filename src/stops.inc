@@ -31,7 +31,7 @@ struct Code {
     std::uint32_t rva;
     std::uint8_t count, bytes[16];
 };
-constexpr Code kMapCode[] = {
+constexpr Code kIconCode[] = { // only called
     {kMakeIconRva, 8, {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC}},
     {kDropIconRva, 8, {0x56, 0x48, 0x83, 0xEC, 0x20, 0x85, 0xD2, 0x74}},
     {kAllocRva, 6, {0xBA, 0x10, 0, 0, 0, 0xE9}},
@@ -39,13 +39,14 @@ constexpr Code kMapCode[] = {
     {kAddStyleRva, 8, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x8A, 0x81}},
     {kTakeStyleRva, 8, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x8A, 0x81}},
     {kSetWaypointRva, 8, {0x48, 0x83, 0xEC, 0x38, 0xC5, 0xFB, 0x10, 0x02}},
-    {kMapClearRva - 7, 8, {0x74, 0x4C, 0x4C, 0x89, 0xF1, 0x31, 0xD2, 0xE8}},
-    {kMapUpdateRva, 8, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68, 0x80, 0xB9}},
-    {kMapPressRva, 16, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x40, 0xC5, 0xFB, 0x10}},
 };
+constexpr Code kMapPress = {kMapPressRva, 16, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x40, 0xC5, 0xFB, 0x10}};
+constexpr Code kMapClear = {kMapClearRva - 7, 8, {0x74, 0x4C, 0x4C, 0x89, 0xF1, 0x31, 0xD2, 0xE8}};
 
+std::atomic<int> g_stops_state{kStopsOn};     // for the menu
 std::atomic<bool> g_stops_dead{false};       // a fault in here: the map is the game's own again
-bool g_stops_work = false;                   // the map's code is what this was written for
+bool g_icons_work = false;                   // the game's icons are as this was written for: the route can be changed
+bool g_stops_work = false;                   // and so is the map: clicks there add stops
 std::atomic<std::uint64_t> g_map_seen{0};    // when the map was last open
 Place g_end;                                 // the waypoint the stops belong to, under g_route_lock
 Point g_me;                                  // the player, on the tick and the map: they never run at once
@@ -448,18 +449,14 @@ void take_answer()
     log("stops: measured by road, the route is changed");
 }
 
-void drive_switch(); // drive.inc
-
-void obey(bool on_map)
+void obey()
 {
-    if (on_map && g_do == Do::Drive) // for a script's tick, once the map is closed
+    if (g_do == Do::Drive) // drive_tick has it, once the map is closed
         return;
     const Do what = g_do.exchange(Do::Nothing);
     if (what == Do::Nothing)
         return;
-    if (what == Do::Drive) {
-        drive_switch();
-    } else if (*title(kMissionRva)) {
+    if (*title(kMissionRva)) {
         log("stops: not during a mission");
     } else if (what == Do::Clear) {
         clear_stops();
@@ -692,7 +689,7 @@ void after_map()
 void map_rest() // what the tick does otherwise: it stands still while the map is open
 {
     take_answer();
-    obey(true);
+    obey();
     measure_nearest();
     dress_icons();
 }
@@ -702,6 +699,7 @@ void map_step(void (*what)())
     if (g_stops_dead || safely(what))
         return;
     g_stops_dead = true;
+    g_stops_state = kStopsOff;
     log("stops: a fault in the map's code: no stops until the game restarts");
 }
 
@@ -717,11 +715,14 @@ void GAMEAPI map_update_hook(std::uint8_t* cursor)
     map_step(&map_rest);
 }
 
+bool install_icons()
+{
+    return std::all_of(std::begin(kIconCode), std::end(kIconCode), [](const Code& c) { return is_function(c.rva, c.bytes, c.count); });
+}
 bool install_stops()
 {
-    for (const Code& c : kMapCode)
-        if (!is_code(c.rva, c.bytes, c.count))
-            return false;
+    if (!is_function(kMapPress.rva, kMapPress.bytes, kMapPress.count) || !is_code(kMapClear.rva, kMapClear.bytes, kMapClear.count))
+        return false;
     if (!patch_call(kMapClearRva, kClearWaypointRva, reinterpret_cast<void*>(&map_clear_hook)))
         return false;
     constexpr std::uint8_t kStart[6] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68};
@@ -759,7 +760,7 @@ void stops_step()
         return;
 
     take_answer();
-    obey(false);
+    obey();
     measure_nearest();
 
     const bool script = scripted();
@@ -907,7 +908,7 @@ void stops_all()
 }
 void stops_tick()
 {
-    if (g_stops_work)
+    if (g_icons_work)
         map_step(&stops_all);
 }
 

@@ -1012,16 +1012,6 @@ void tick(std::uint64_t at)
     tick_cost(static_cast<double>(after - began), static_cast<double>(after - before_arrows), at);
 }
 
-// What a script's turn runs: the tick, 60 times a second at most, and once in each of the game's frames the line.
-void frame_tick(std::uint64_t at)
-{
-    if (at - g_ticked >= 16) {
-        g_ticked = at;
-        tick(at);
-    }
-    line_tick();
-}
-
 std::uint32_t g_image_size = native_hook::kImageSize; // larger in a runner's converted copy of the title
 bool in_title(const void* at) { return reinterpret_cast<std::uintptr_t>(at) - g_base < g_image_size; }
 
@@ -1070,7 +1060,7 @@ void tick_from(void* caller, int which)
     if (inside || g_dead)
         return;
     const std::uint64_t at = GetTickCount64();
-    if (at - g_ticked < 16 && !line_due()) // the cheap test first: these natives are called thousands of times a second
+    if (at - g_ticked < 16) // the cheap test first: these natives are called thousands of times a second
         return;
     if (!in_title(caller) && !in_self(caller)) {
         if (!dispatch_hooked() && !through_a_hook()) {
@@ -1090,10 +1080,11 @@ void tick_from(void* caller, int which)
     }
     if (g_ticking.test_and_set())
         return;
+    g_ticked = at;
     inside = true;
     if (!g_tick_seen[which].exchange(true))
         log("ticks come from %s", kTickNatives[which].name);
-    frame_tick(at);
+    tick(at);
     inside = false;
     g_ticking.clear();
 }
@@ -1131,7 +1122,6 @@ void frame_hook()
 {
     while (!g_frame) // called between the patch and the store of what it returned
         _mm_pause();
-    ++g_frames;
     if (!g_dead && GetTickCount64() - g_script_ticked > 500 && !g_ticking.test_and_set()) {
         paused_tick();
         g_ticking.clear();
@@ -1156,11 +1146,11 @@ void extender_script()
     g_extender_ticked = true;
     for (int idle = 0; idle < 1000;) {
         if (!g_dead && !g_ticking.test_and_set()) {
-            frame_tick(GetTickCount64());
+            tick(GetTickCount64());
             g_ticking.clear();
         }
         const std::uint64_t before = GetTickCount64();
-        g_extender_wait(g_line_live ? 0 : 16); // the line is drawn in every frame
+        g_extender_wait(16);
         // A wait that returns at once (VISE's does when its host is gone) would hold the game's script
         // thread in this loop for ever.
         idle = GetTickCount64() == before ? idle + 1 : 0;
@@ -1222,15 +1212,20 @@ DWORD WINAPI start(void*)
     g_frame = static_cast<void (*)()>(native_hook::detour(g_base + kFrameRva, kFrameStolen, kFrameHash, &frame_hook));
     if (!g_frame)
         log("the game's frame function is not the expected code: a setting changed on the pause map takes effect when the map is closed");
-    g_line_works = g_frame && is_code(kShowMarkerRva, kShowMarkerCode, sizeof kShowMarkerCode);
+    if (is_function(kShowMarkerRva, kShowMarkerCode, sizeof kShowMarkerCode))
+        g_close_markers = reinterpret_cast<void (*)()>(native_hook::detour(g_base + kCloseMarkersRva, kCloseMarkersStolen, fnv(kCloseMarkersCode, kCloseMarkersStolen), reinterpret_cast<void*>(&close_markers_hook)));
+    g_line_works = g_close_markers != nullptr;
     if (!g_line_works)
         log("line: the game's marker code is not as expected: arrows instead of a line");
     g_route_works = install_route();
     if (!g_route_works)
         log("route: the game's planning code is not as expected (another mod, such as GPS-Tools, in it?): no stops and no way round the police");
-    g_stops_work = g_route_works && install_stops();
-    if (g_route_works && !g_stops_work)
-        log("stops: the map's code is not as expected (another mod in it?): no stops");
+    g_icons_work = g_route_works && install_icons();
+    g_stops_work = g_icons_work && install_stops();
+    g_stops_state = g_stops_work ? kStopsOn : g_icons_work ? kStopsNoClicks : kStopsOff;
+    log(g_stops_work       ? "stops: on"
+            : g_icons_work ? "stops: the map's code is not as expected (another mod in it?): clicks on it add none, the menu can"
+                           : "stops: off");
     install_heat();
     if (extender_tick()) {
         log("x3GPS " X3GPS_VERSION ": improving waypoint routes, with ViceHook's tick");
@@ -1273,6 +1268,7 @@ int x3gps_find_metres()
     g_menu_open_at = GetTickCount64(); // measured only for as long as someone looks
     return g_find_metres;
 }
+int x3gps_stops() { return g_stops_state; }
 int x3gps_auto() { return g_auto ? kAutoOn : g_auto_said.load(); }
 void x3gps_log(const char* line) { log("%s", line); }
 

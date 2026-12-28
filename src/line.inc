@@ -2,8 +2,9 @@
 //
 // From GPS-Tools by Broekmans (MIT, see vendor/gps-tools), where it was worked out: the game's own marker
 // arrow, laid on its side and stretched, is a strip with straight ends and a small bend in its middle, so
-// strips of any length join into a line and the bend goes with the curve. The game has room for 11 such
-// markers a frame, its own included, and forgets them after it: the strips are asked for every frame.
+// strips of any length join into a line and the bend goes with the curve. The game forgets
+// its markers after each frame, so the strips are asked for in every one, where it closes its list of them.
+// (That place, and the list's room for 128, were read in the title's code and measured in the running game.)
 
 constexpr std::uint32_t kShowMarkerRva = 0x39FF910; // void (const RoadMarker*)
 constexpr std::uint8_t kShowMarkerCode[28] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0xE8, 0xF2, 0x14, 0x82, 0x01,
@@ -15,6 +16,10 @@ struct alignas(16) RoadMarker {
     std::uint32_t flags, zero2;
 };
 static_assert(sizeof(RoadMarker) == 0x70 && offsetof(RoadMarker, kind) == 0x50 && offsetof(RoadMarker, no_picture) == 0x60);
+constexpr std::uint32_t kCloseMarkersRva = 0xB16980, // void (): once a frame, before the markers are placed and drawn
+                        kShownMarkersRva = 0x9162C10; // u16: how many the last frame had
+constexpr std::size_t kCloseMarkersStolen = 5; // push r14; push rsi; push rdi; push rbx
+constexpr std::uint8_t kCloseMarkersCode[kCloseMarkersStolen] = {0x41, 0x56, 0x56, 0x57, 0x53};
 constexpr std::uint32_t kMarkerArrow = 0x0C5B4035; // joaat("MARKERTYPE_ARROW")
 constexpr std::uint64_t kNoPicture = 0xFFFFFFFF003FFFFFULL;
 
@@ -24,7 +29,7 @@ constexpr float kLineBehind = 27.0f; // it goes on this far behind the car, so i
 constexpr float kLineRound = 6.0f;   // corners are rounded over this much of the route either way
 constexpr float kLineThick = 0.05f, kStripWide = 0.3f, kStripScale = kStripWide / 0.39f, kStripBend = 0.271f * kStripScale,
                 kStripEnds = 0.1305f * kStripScale, kStripLong = 0.997f; // the marker arrow's outline
-constexpr int kStripMost = 9, kStripMission = 5; // at one time; fewer on a mission's route, which has markers of its own
+constexpr int kStripMost = 24, kStripMission = 12; // at one time; fewer on a mission's route, which has markers of its own
 constexpr int kStripSteps = 8;                   // points a strip covers at most
 
 struct RoadPoint {
@@ -41,8 +46,9 @@ struct {
     std::uint64_t at = 0;
 } g_road;
 bool g_line_works = false;                           // the marker's code is as expected
-std::atomic<std::uint32_t> g_frames{0}, g_line_frame{0}; // the frame now, and the last one the line was drawn in
 std::atomic<bool> g_line_live{false};                // there is a line to draw
+
+float line_reach(float pace) { return (std::min)(kLineReachMost, kLineReach + 2.0f * pace); }
 
 // The turn that lays the marker flat on ground with the normal `up`, its tip along `line`.
 void lay_flat(const float line[3], const float up[3], float turn[3])
@@ -102,7 +108,7 @@ bool place_road(const std::vector<Point>& p, Point car, float speed, std::uint64
     };
     std::vector<RoadPoint> list;
     const std::vector<RoadPoint>& old = g_road.list;
-    const float reach = (std::min)(kLineReachMost, kLineReach + 2.0f * g_road.pace) + 25.0f, back = (std::min)(left[0], here + kLineBehind);
+    const float reach = line_reach(g_road.pace) + 25.0f, back = (std::min)(left[0], here + kLineBehind);
     for (int k = static_cast<int>(std::ceil((here - reach) / kStep)); static_cast<float>(k) * kStep < back; ++k) {
         const float from = static_cast<float>(k) * kStep;
         if (from < 5.0f)
@@ -133,6 +139,8 @@ bool place_road(const std::vector<Point>& p, Point car, float speed, std::uint64
                 a.z = same->z;
                 std::memcpy(a.up, same->up, sizeof a.up);
             }
+        } else if (std::any_of(old.begin(), old.end(), [&](const RoadPoint& o) { return o.asked && std::hypot(o.x - a.x, o.y - a.y) < kStep && std::fabs(o.road - a.road) < 3.0f; })) {
+            a.asked = 1; // the route was planned anew and its points shifted: shown at once, without a gap
         }
         list.push_back(a);
     }

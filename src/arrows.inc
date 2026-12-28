@@ -631,18 +631,26 @@ void place_line(Point car, float speed, std::uint64_t now)
         drop_line();
 }
 
-// Once a frame, for as long as there is a line.
+// What the tick hands over for the frames until the next one: they run on other threads, and far more often.
+struct LineView {
+    std::vector<RoadPoint> list;
+    float left = 0.0f, speed = 0.0f, pace = 0.0f, offset = 0.0f, strength = 0.0f;
+    std::uint32_t rgb = 0;
+    int most = 0;
+    std::uint64_t at = 0, handed = 0;
+} g_view;
+SRWLOCK g_view_lock = SRWLOCK_INIT;
+std::atomic<int> g_strips_asked{0};
+
+// Each tick: the ground under the points that have none yet, nearest first, and the line as it is now.
 void line_step()
 {
-    if (g_road.list.empty() || !g_strength)
-        return;
     const std::uint64_t now = GetTickCount64();
-    const float gone = static_cast<float>((std::min)(now - g_road.at, std::uint64_t{500})) / 1000.0f;
-    const float left = g_road.left - g_road.speed * gone, reach = (std::min)(kLineReachMost, kLineReach + 2.0f * g_road.pace);
+    const float reach = line_reach(g_road.pace);
     int asks = 0;
-    for (std::size_t i = g_road.list.size(); i-- > 0 && asks < 6 && !g_arrows_dead;) { // the ground, nearest first; it may not be loaded yet
+    for (std::size_t i = g_road.list.size(); g_strength && i-- > 0 && asks < 12 && !g_arrows_dead;) { // it may not be loaded yet
         RoadPoint& a = g_road.list[i];
-        if (a.ground || left - a.from < -30.0f || left - a.from > reach + 25.0f || (a.asked && now - a.asked <= 400))
+        if (a.ground || g_road.left - a.from < -30.0f || g_road.left - a.from > reach + 25.0f || (a.asked && now - a.asked <= 400))
             continue;
         ++asks;
         a.asked = now;
@@ -653,28 +661,57 @@ void line_step()
         a.z = z;
         a.up[0] = -a.line[0] * along - a.line[1] * across, a.up[1] = a.line[0] * across - a.line[1] * along, a.up[2] = 1.0f;
     }
-    StripMaker strips{g_road.list, left, road_offset(), g_follow == kMissionSlot ? kStripMission : kStripMost, {}};
-    strips.run();
-    const std::uint32_t rgb = kColourLooks[g_follow == kMissionSlot ? g_set.mission_colour : g_set.colour];
-    for (int i = 0; i < strips.n; ++i)
-        if (RoadMarker m; pose_strip(strips.out[i], left, reach, rgb, static_cast<float>(g_strength) / kFull, m))
-            reinterpret_cast<void (*)(const RoadMarker*)>(g_base + kShowMarkerRva)(&m);
+    const bool mission = g_follow == kMissionSlot;
+    LineView view{g_road.list, g_road.left, g_road.speed, g_road.pace, road_offset(), static_cast<float>(g_strength) / kFull,
+                  kColourLooks[mission ? g_set.mission_colour : g_set.colour], mission ? kStripMission : kStripMost, g_road.at, now};
+    if (!g_strength || g_arrows_dead)
+        view.list.clear();
+    AcquireSRWLockExclusive(&g_view_lock);
+    std::swap(g_view, view);
+    ReleaseSRWLockExclusive(&g_view_lock);
+
+    static std::uint64_t said = 0;
+    if (g_line_live && now - said > 60000) {
+        if (said)
+            log("line: %d strips asked for, %d markers in the game's last frame", g_strips_asked.load(), *reinterpret_cast<const std::uint16_t*>(g_base + kShownMarkersRva));
+        said = now;
+    }
 }
 
-// Whether the line has yet to be drawn in this frame.
-bool line_due() { return g_line_live && !g_arrows_dead && g_line_frame != g_frames; }
-void line_tick()
+// Every frame the game draws, on whichever thread closes its list of markers, just before it does.
+void line_frame()
 {
-    if (!line_due())
-        return;
-    g_line_frame = g_frames.load();
-    __try {
-        line_step();
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_arrows_dead = true;
-        g_line_live = false;
-        log("line: a fault in the game's markers: no line and no arrows until the game restarts");
+    RoadMarker markers[kStripMost];
+    int count = 0;
+    const std::uint64_t now = GetTickCount64();
+    AcquireSRWLockExclusive(&g_view_lock);
+    if (const LineView& v = g_view; v.list.size() > 1 && now - v.handed < 1000) {
+        const float gone = static_cast<float>((std::min)(now - v.at, std::uint64_t{500})) / 1000.0f, left = v.left - v.speed * gone;
+        StripMaker strips{v.list, left, v.offset, v.most, {}};
+        strips.run();
+        for (int i = 0; i < strips.n; ++i)
+            count += pose_strip(strips.out[i], left, line_reach(v.pace), v.rgb, v.strength, markers[count]);
     }
+    ReleaseSRWLockExclusive(&g_view_lock);
+    for (int i = 0; i < count; ++i)
+        reinterpret_cast<void (*)(const RoadMarker*)>(g_base + kShowMarkerRva)(&markers[i]);
+    g_strips_asked = count;
+}
+void (*g_close_markers)() = nullptr;
+void close_markers_hook()
+{
+    static std::atomic<bool> dead{false};
+    while (!g_close_markers) // called between the patch and the store of what it returned
+        _mm_pause();
+    if (g_line_live && !dead) {
+        __try {
+            line_frame();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            dead = true;
+            log("line: a fault in the game's markers: no line until the game restarts");
+        }
+    }
+    g_close_markers();
 }
 
 // --- the turn signals ---
@@ -1011,6 +1048,8 @@ void arrows_step()
         fade(a);
     for (Arrow& a : g_signs)
         fade(a);
+    if (g_line_live || !g_view.list.empty())
+        line_step();
     if (!g_strength && !g_target && (g_arrows_out || g_line_live))
         clear_arrows();
 }

@@ -757,7 +757,22 @@ constexpr std::uint64_t fnv(const std::uint8_t* bytes, std::size_t count)
         hash = (hash ^ bytes[i]) * 0x100000001b3ULL;
     return hash;
 }
-bool is_code(std::uint32_t rva, const void* bytes, std::size_t count) { return !std::memcmp(title(rva), bytes, count); }
+// Whether the title's code at `rva` is what this was written for; the log has it when it is not.
+bool is_code(std::uint32_t rva, const void* bytes, std::size_t count)
+{
+    const std::uint8_t* is = title(rva);
+    if (!std::memcmp(is, bytes, count))
+        return true;
+    log("the game's code at %x is not as expected: %02x %02x %02x %02x %02x %02x %02x %02x", rva, is[0], is[1], is[2], is[3], is[4], is[5], is[6], is[7]);
+    return false;
+}
+// The same for the start of a function that is only called. A runner or another mod may have put its own hook
+// there (Vodka Continued has one where the map looks what is under the cursor): calling through it is fine.
+bool is_function(std::uint32_t rva, const void* bytes, std::size_t count)
+{
+    const std::uint8_t* is = title(rva);
+    return is[0] == 0xE9 || (is[0] == 0xFF && is[1] == 0x25) || is_code(rva, bytes, count);
+}
 
 void far_jump(std::uint8_t*& to, const void* target) // jmp [rip+0]
 {
@@ -800,11 +815,11 @@ bool install_route()
 {
     constexpr std::uint8_t kAllowed[7] = {0x56, 0x57, 0x53, 0x45, 0x8B, 0x50, 0x0C};
     constexpr std::uint8_t kHandOver[24] = {0x48, 0x8D, 0x81, 0xB0, 2, 0, 0, 0x48, 0x8D, 0x91, 0x10, 2, 0, 0, 0x41, 0xB8, 4, 0, 0, 0, 0x48, 0x89, 0xC1, 0xE9};
-    if (!is_code(kSearchRva, kPushes, 8) || !is_code(kSeedRva, kPushes, 8) || !is_code(kAllowedRva, kAllowed, 7)
+    if (!is_code(kSearchRva, kPushes, 8) || !is_code(kSeedRva, kPushes, 8) || !is_function(kAllowedRva, kAllowed, 7)
         || !is_code(kHandOverRva, kHandOver, sizeof kHandOver) || !is_code(kLoopCutRva, kLoopCut, sizeof kLoopCut)
         || !is_code(kEndCutRva, kEndCut, sizeof kEndCut) || !is_code(kEndCutDoneRva, kEndCutDone, sizeof kEndCutDone)
-        || !is_code(kEndBesideRva, kEndBeside, sizeof kEndBeside) || !is_code(kPointsCallRva - 6, kPointsCall, sizeof kPointsCall)
-        || !is_code(kPointsRva, kPoints, sizeof kPoints))
+        || !is_function(kEndBesideRva, kEndBeside, sizeof kEndBeside) || !is_code(kPointsCallRva - 6, kPointsCall, sizeof kPointsCall)
+        || !is_function(kPointsRva, kPoints, sizeof kPoints))
         return false;
 
     std::uint8_t code[96], *end = code; // rsi is the task: a route of ours goes on behind the cut, others to it

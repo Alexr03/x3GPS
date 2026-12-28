@@ -21,6 +21,9 @@ constexpr int kPlaceKindCount = 19;
 // Asked while the menu is open: the metres to the nearest place of the kind chosen, or one of these.
 constexpr int kFindUnknown = -1, kFindNone = -2;
 int x3gps_find_metres();
+// Whether the Stops tab can do what it says in this game.
+enum { kStopsOn, kStopsNoClicks, kStopsOff };
+int x3gps_stops();
 // Whether auto drive is on, or how it last ended.
 enum { kAutoOff, kAutoOn, kAutoNoCar, kAutoNoRoute, kAutoNotHere };
 int x3gps_auto();

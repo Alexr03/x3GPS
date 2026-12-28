@@ -106,7 +106,7 @@ Adapted from GPS-Tools by Broekmans (vendor/gps-tools). Each part checks the tit
 - `stops.inc` detours the map's update (0x2325160) for clicks and keeps the pins. The end is always the player's own waypoint. A change bumps `g_route_version`; the tick, or `paused_tick` on the pause map, plans again when the version planned is older. The better-side trials are left out when the route is x3GPS's own.
 - `heat.inc` reads the wanted areas once a second, under the title's lock.
 - `drive.inc` lifts the auto drive's camera by the title's own native, and always gives it back.
-- `line.inc` shows up to nine markers (0x39FF910), which the title forgets after each frame, so it is drawn once in every frame.
+- `line.inc` shows the line as markers (0x39FF910), which the title forgets after each frame. Scripts do not run in every frame (17 to 30 times a second in Vodka Continued), so the tick only prepares the line; it is shown from a detour where the title closes its list of markers (0xB16980), once a frame on one of its worker threads.
 
 ## What is known of the GPS (build 1.0.2.1)
 
