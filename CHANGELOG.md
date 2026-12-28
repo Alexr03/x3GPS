@@ -8,6 +8,19 @@ branch.
 
 ### Added
 
+- **Several stops on one route.** Click the map again to add a stop, up to eight; hold the mouse button to
+  put it where it makes the least detour; click a stop to take it off. The new Stops tab can sort them into
+  the shortest order, clear the route, and make clicks add stops only with T held, or not at all.
+- **Routes round the police.** Round red wanted areas, and the circle the police search in while you
+  are out of sight, unless that is far longer. *Avoid the police* in the Routes tab, on to start with.
+- **Find the nearest.** Gun store, gas station, garage and sixteen more: go to the nearest, or
+  add the one with the least detour to your route. Only places the game shows on your map are found.
+- **Auto drive with the normal camera.** The game's own auto drive, without its cinematic view.
+- **A solid line instead of arrows.** *Look* in the Arrows tab: Arrows or Line.
+- The stops, finder and auto drive are x3Console commands too: `gps clear`, `gps order`, `gps nearest food`,
+  `gps along gas`, `gps drive`.
+
+  All of these are built on GPS-Tools by Broekmans (MIT). Thank you!
 - **Spoken directions.** A voice calls the turns while you drive: "In two hundred yards, turn left",
   from four hundred yards when you are fast, two turns close together in one breath, a chime at the
   corner itself, and a word at the start, on arrival and when you drive the wrong way. Three voices,

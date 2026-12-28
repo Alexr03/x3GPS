@@ -98,6 +98,16 @@ route (2638 m to 1655 m), `shortest_distance` alone five, both together all twel
 With the defaults, `best_side` then re-aimed two of the twelve (2463 m to 1870 m, 2638 m to 2287 m)
 and kept the game's route for the rest.
 
+### Stops, the police and the solid line
+
+Adapted from GPS-Tools by Broekmans (vendor/gps-tools). Each part checks the title's code first and stays off, with a line in the log, when it is not the code it was written for.
+
+- `route.inc` lets the title's junction search (RVA 0x531C4A0) finish, then, for the player's waypoint alone and only when there are stops or areas, runs GPS-Tools' search over the same graph and writes its answer over the title's labels. The title makes the points, the line and the directions from it as always. Whose request it is comes from the task's hand-over (0x2948150). Two cuts the title makes in a finished route, which would drop stops, are left out for these routes (0x29481C8, 0x2948AC8), and a route of more than 2559 points is thinned (0x1435C69).
+- `stops.inc` detours the map's update (0x2325160) for clicks and keeps the pins. The end is always the player's own waypoint. A change bumps `g_route_version`; the tick, or `paused_tick` on the pause map, plans again when the version planned is older. The better-side trials are left out when the route is x3GPS's own.
+- `heat.inc` reads the wanted areas once a second, under the title's lock.
+- `drive.inc` lifts the auto drive's camera by the title's own native, and always gives it back.
+- `line.inc` shows up to nine markers (0x39FF910), which the title forgets after each frame, so it is drawn once in every frame.
+
 ## What is known of the GPS (build 1.0.2.1)
 
 Read from the title's code and checked in the game on 2026-12-08, except where it says "read only".

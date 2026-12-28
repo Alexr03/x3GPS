@@ -29,9 +29,13 @@ Measured in the game: two pins 12 m apart on the same street gave routes of 1321
 - **Better side of the pin.** If a spot a few metres from your pin can be reached by a
   much shorter route, the route goes there. Your pin stays where you put it.
 - **Shortest distance.** Plans by metres, not by time.
+- **Several stops.** Click the map again to add a stop, up to eight before the end of the route.
+- **Round the police.** Routes go round red wanted areas and the circle the police search in.
+- **Find the nearest.** Gun store, gas station, garage and sixteen more kinds of place, near you or on the way.
+- **Auto drive with the normal camera.** The game drives your route, without its cinematic view.
 - **Route arrows on the road.** While you drive, the game's own race chevrons lie along the route
   to your waypoint, so you can follow it without watching the minimap. Pick their colour, how far
-  apart they are and how far ahead they reach, and whether they pulse or lie still.
+  apart they are and how far ahead they reach, and whether they pulse or lie still. Or choose one solid line instead.
 - **Floating arrows over turns.** A bigger arrow floats over each turn ahead and points the way.
 - **Automatic turn signals.** Your vehicle signals by itself before a turn on the route.
 - **Spoken directions.** A voice calls the turns, in one of three characters.
@@ -54,6 +58,34 @@ pulls back further still as you pick up speed.
 
 <p align="center"><img src="docs/x3gps-minimap.png" alt="The minimap at 100%, at 30% while stopped, and at 30% while driving at speed" width="860"></p>
 
+## Stops
+
+With a waypoint set, a click on the map adds a place to the route: the last one clicked is the end, the
+others are stops on the way, each with a pin in a colour of its own.
+
+| On the map | Does |
+| --- | --- |
+| Click a place | Makes it the new end of the route; the old end becomes a stop |
+| Hold the mouse button on a place | Adds it where it makes the least detour |
+| Click a stop | Takes it off the route |
+| Click the end | Takes it off; the last stop is the end then |
+
+The menu's Stops tab has the rest. **Clicks add stops** can also be Off, or With T held: then a plain
+click starts a new route, as in the game. **Shortest order** sorts the stops. **Clear the route** takes
+everything away. **Place to find** chooses a kind of place, and says how far the nearest is;
+**Go to the nearest** makes it your next stop, and **Add one on the way** picks the one with the least
+detour. Only places the game shows on your map are found.
+
+- A stop is passed when you come within about 40 m. Reach a later one first and it is done too.
+- Routes past stops are x3GPS's own; without stops or police in the way the game's are used as before.
+- During missions, and while another script has a route, routes are left to the game.
+
+**Avoid the police** (Routes tab) goes round the areas the game shows red, and round the search circle while
+you are wanted and out of sight, unless that is far longer. It plans again as they come and go.
+
+**Auto drive** (Routes tab) is the game's own, with the normal camera. Steer, use the handbrake or hold
+the brake to take over.
+
 ## Route arrows
 
 While you drive, arrows lie on the road along the route to your waypoint, so you can follow it
@@ -63,7 +95,8 @@ still.
 
 | Menu row | Choices | Starts at |
 | --- | --- | --- |
-| Route arrows | On, Off | On |
+| Route on the road | On, Off | On |
+| Look | Arrows, or one solid line. Spacing, distance and pulse are for the arrows only | Arrows |
 | Colour | Route (the minimap line's colour), White, Yellow, Orange, Red, Pink, Purple, Blue, Green, Race pink (the game's own) | Blue |
 | Spacing | 3 to 10 m from one arrow to the next | 5 m |
 | Distance | 50 to 600 m ahead of you | 200 m |
@@ -129,9 +162,9 @@ x3GPS is for game build 1.0.2.1. On any other build it does nothing and says so 
 | Key | Does |
 | --- | --- |
 | Home | Opens and closes the menu |
-| Q, E | Change the tab: Routes, Arrows, Turns or Minimap |
+| Q, E | Change the tab: Routes, Stops, Arrows, Turns or Minimap |
 | Up, Down | Move between rows |
-| Left, Right, Enter | Change the row |
+| Left, Right, Enter | Change the row. Where it says Enter: do it |
 | Backspace, Escape | Close |
 
 While the menu is open, these keys do not reach the game. The line under the rows says what the
@@ -151,7 +184,7 @@ A fresh install starts on Smart.
 **Avoid highways**, on the same tab, is not part of a preset: Off, Bicycles and scooters, or Always. When the pin or you
 are on a highway and there is no other way, the route uses the highway after all.
 
-See [Route arrows](#route-arrows) for the Arrows tab, and
+See [Stops](#stops) for the Stops tab, [Route arrows](#route-arrows) for the Arrows tab, and
 [Turns](#turns) for the Turns tab.
 
 ## Settings file
@@ -167,9 +200,13 @@ within half a second.
 | `best_side` | 1 | 1 routes to the better side of the pin. |
 | `shortest_distance` | 0 | 1 plans by distance, 0 by time. |
 | `avoid_highways` | 1 | Keeps routes off highways: 0 never, 1 on a bicycle or a scooter, 2 in every vehicle. |
+| `avoid_police` | 1 | 1 goes round red wanted areas and the police's search circle. |
+| `stops` | 1 | Clicks on the map add stops: 0 off, 1 every click, 2 with T held. |
+| `find_kind` | 0 | The kind of place to find, in the menu's order. |
 | `minimap_zoom` | 100 | Minimap zoom on foot, in percent. 200 is twice as close, 50 shows twice as far. |
 | `minimap_zoom_driving` | 100 | The same while in a vehicle. |
 | `arrows` | 1 | 1 lays arrows on the road along the route to your waypoint. |
+| `arrows_look` | 0 | 0 arrows, 1 a solid line. |
 | `arrows_colour` | 7 | 0 Route, 1 White, 2 Yellow, 3 Orange, 4 Red, 5 Pink, 6 Purple, 7 Blue, 8 Green, 9 Race pink. |
 | `arrows_spacing` | 5 | Metres from one arrow to the next, 3 to 10. |
 | `arrows_distance` | 200 | How far ahead the arrows reach, 50 to 600 m. The game has about 67 arrows to give, so 5 m apart they reach 320 m. |
@@ -202,6 +239,8 @@ within half a second.
 - **Works beside a script extender.** x3GPS needs none. When ViceHook is loaded (VISE brings a
   `ViceHook.dll` of its own) x3GPS takes its tick from it and leaves the game's natives alone, so
   it stays out of the way of mods that hook them. `x3gps.log` says where the ticks come from.
+- **With [GPS-Tools](https://github.com/Broekmans/GPS-Tools)** loaded as well, only one of the two can plan
+  routes past stops. If it was there first, x3GPS leaves its own stops and police avoidance off and says so in the log.
 - **Something wrong?** `x3gps.log`, beside the DLL, says what x3GPS did for each waypoint, for
   example `route 1304 m instead of 2638 m, aimed 14 m from the pin`.
 
@@ -230,7 +269,12 @@ chevron's colour names, where the route's points are) was learnt from
 [Route Arrows](https://github.com/SpysyWeeb/route-arrows) by SpysyWeeb, also MIT; where
 the game keeps its directions for a route was learnt from
 [GPS HUD](https://github.com/garuspl/gta6-gps-hud) by garuspl. The arrows' code
-here is x3GPS's own. The voices were
+here is x3GPS's own.
+
+Stops, going round the police, the finder, auto drive with the normal camera and the solid line are
+built on [GPS-Tools](https://github.com/Broekmans/GPS-Tools) by Broekmans (MIT,
+[its licence](vendor/gps-tools/LICENSE)): its route search is used as it is, the rest is adapted from it.
+ The voices were
 made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), by
 [scripts/make-voices.py](scripts/make-voices.py). The title above is set in Chakra Petch and Barlow, both under the SIL
 Open Font License.

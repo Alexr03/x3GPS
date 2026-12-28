@@ -26,7 +26,9 @@ if (-not $SkipBuild) {
 Remove-Item $stage, $zip -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item "$root\build\Release\x3GPS.dll" $stage
-Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
+# One file for both licences: GPS-Tools' search is in the DLL.
+(Get-Content "$root\LICENSE" -Raw) + "`n---`n`nParts of x3GPS are GPS-Tools (https://github.com/Broekmans/GPS-Tools):`n`n" + (Get-Content "$root\vendor\gps-tools\LICENSE" -Raw) |
+    Set-Content "$stage\LICENSE.txt" -Encoding utf8
 if ((Get-Item "$stage\x3GPS.dll").Length -lt 10KB) { throw "x3GPS.dll is missing or empty" }
 
 Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force

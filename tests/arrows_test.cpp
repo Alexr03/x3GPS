@@ -9,10 +9,15 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <atomic>
+#include <cstddef>
+#include <functional>
 #include <iterator>
+#include <vector>
 #include <string>
 
 #include "voice.hpp"
+#include "x3gps.hpp"
 void voice_say(int, int, int, int) {}
 bool voice_busy() { return false; }
 
@@ -37,7 +42,7 @@ struct Call {
 std::uintptr_t g_base = 0;
 std::wstring g_ini;
 constexpr int kWaypointSlot = 0;
-constexpr std::uint32_t n_player_ped = 0, n_in_vehicle = 0, n_has = 0, n_pending = 0;
+constexpr std::uint32_t n_player_ped = 0, n_coords = 0, n_in_vehicle = 0, n_has = 0, n_pending = 0;
 void log(const char*, ...) {}
 bool guarded(std::uintptr_t, Frame*) { return false; }
 bool option(const wchar_t*, bool otherwise) { return otherwise; }
@@ -185,6 +190,59 @@ void test_talk()
     expect(clip_then(kActUTurn) == kClipCount - 1, "the clips' numbers end where the count does");
 }
 
+// The solid line: strips that join, lie on the route and keep still while the car drives on.
+void check_line()
+{
+    std::vector<Point> route; // 150 m straight, a bend of 90 degrees with a radius of 20 m, 200 m straight, climbing 5 in 100
+    for (float s = 0.0f; s < 150.0f; s += 10.0f)
+        route.push_back({s, 0.0f, 0.0f});
+    for (int i = 0; i <= 9; ++i) {
+        const float a = static_cast<float>(i) * 0.1745329f;
+        route.push_back({150.0f + 20.0f * std::sin(a), 20.0f - 20.0f * std::cos(a), 0.0f});
+    }
+    for (float s = 10.0f; s <= 200.0f; s += 10.0f)
+        route.push_back({170.0f, 20.0f + s, 0.0f});
+    float gone = 0.0f;
+    for (std::size_t i = 0; i < route.size(); ++i) {
+        gone += i ? flat(route[i], route[i - 1]) : 0.0f;
+        route[i].z = gone * 0.05f;
+    }
+    std::vector<Strip> first;
+    for (const float x : {60.0f, 66.0f}) {
+        expect(place_road(route, {x, 1.0f, 3.0f}, 0.0f, 1000), "the line is not placed on its route");
+        expect(std::fabs(g_road.left - (gone - x)) < 0.5f, "the line's distance to go is wrong");
+        for (RoadPoint& a : g_road.list)
+            a.asked = 1;
+        StripMaker made{g_road.list, g_road.left, road_offset(), kStripMost, {}};
+        made.run();
+        expect(made.n >= 4 && made.n <= kStripMost, "the line has too few strips, or more than the game has room for");
+        for (int i = 0; i < made.n; ++i) {
+            const Strip& t = made.out[i];
+            for (int k = 0; i && k < 3; ++k)
+                expect(std::fabs(t.ends[0][k] - made.out[i - 1].ends[1][k]) < 0.01f, "two strips of the line do not join");
+            RoadMarker m;
+            if (!pose_strip(t, g_road.left, 1000.0f, 0x123456, 1.0f, m))
+                continue;
+            expect(m.colour == 0xFF123456, "the line's colour is wrong");
+            // The marker's own z axis is its tip: across the road. Its y axis is its back: into the road.
+            const float cx = std::cos(m.turn[0]), sx = std::sin(m.turn[0]), cy = std::cos(m.turn[1]), sy = std::sin(m.turn[1]), cz = std::cos(m.turn[2]), sz = std::sin(m.turn[2]);
+            auto turned = [&](float vx, float vy, float vz) {
+                const float ax = cy * vx + sy * vz, az = -sy * vx + cy * vz, by = cx * vy - sx * az, bz = sx * vy + cx * az;
+                return Point{cz * ax - sz * by, sz * ax + cz * by, bz};
+            };
+            const Point tip = turned(0.0f, 0.0f, 1.0f), back = turned(0.0f, 1.0f, 0.0f);
+            const float dx = t.ends[1][0] - t.ends[0][0], dy = t.ends[1][1] - t.ends[0][1], dz = t.ends[1][2] - t.ends[0][2], l = std::hypot(dx, dy, dz);
+            expect(std::fabs(tip.x * dx + tip.y * dy + tip.z * dz) / l < 0.01f, "a strip does not run along the road");
+            expect(back.z < -0.99f, "a strip does not lie on the road");
+            expect((tip.x * -dy + tip.y * dx) * t.side > 0.0f, "a strip bends to the wrong side");
+        }
+        if (first.empty())
+            first.assign(made.out, made.out + made.n);
+        else
+            expect(std::hypot(first[0].ends[1][0] - made.out[0].ends[1][0], first[0].ends[1][1] - made.out[0].ends[1][1]) < 0.01f, "the line moves as the car drives");
+    }
+}
+
 } // namespace
 
 int main()
@@ -304,6 +362,7 @@ int main()
     expect(followed(false, true, 9000) == kWaypointSlot, "switched off: the waypoint's route only");
 
     test_talk();
+    check_line();
 
     std::printf(g_failed ? "%d check(s) failed\n" : "arrows: all checks passed\n", g_failed);
     return g_failed ? 1 : 0;
