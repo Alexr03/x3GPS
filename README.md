@@ -34,6 +34,7 @@ Measured in the game: two pins 12 m apart on the same street gave routes of 1321
   apart they are and how far ahead they reach, and whether they pulse or lie still.
 - **Floating arrows over turns.** A bigger arrow floats over each turn ahead and points the way.
 - **Automatic turn signals.** Your vehicle signals by itself before a turn on the route.
+- **Spoken directions.** A voice calls the turns, in one of three characters.
 - **Minimap zoom.** One zoom on foot and one while driving, from 30% (far) to 300% (close) of the
   game's own.
 
@@ -78,7 +79,7 @@ still.
 
 ### Turns
 
-Two switches in the menu's Turns tab, both on to start with:
+In the menu's Turns tab, all on to start with:
 
 - **Floating arrows** hang 5 m over the middle of each turn, up to 150 m ahead. They point left or
   right, or half up to one side where you keep left or right at a fork or an exit. They take the
@@ -87,6 +88,23 @@ Two switches in the menu's Turns tab, both on to start with:
   by your speed), stay on while you wait at the lights, and go off once you are through.
 - Both go by how much the route bends, and by the game's own directions for it: a gentle bend is
   not a turn, nor is a fork you drive straight through. A very tight bend counts as one.
+
+### Spoken directions
+
+A voice calls the same turns. It says each one 200 yards ahead ("In two hundred yards, turn left"),
+400 when you drive faster than about 55 mph and then once more nearer, two turns close together in
+one breath, and a chime sounds as you reach the corner. It also speaks at the start, on arrival and
+when you drive the wrong way for a few seconds.
+
+| Voice | Sounds like |
+| --- | --- |
+| **Calm** | "In two hundred yards, turn left." A polite British woman. The one it starts with. |
+| **Dry** | "Left in two hundred yards." A deadpan British man. |
+| **Vice** | "Two hundred yards, hang a left!" An upbeat American radio host. |
+
+Choose one, or Off, in the menu's Turns tab: it says a line as you choose it. The volume and the
+chime are below it. On a mission's route (with *On mission routes* on) it calls the turns only.
+The voice plays through Windows, not the game, so the game's own volume sliders do not change it.
 
 ## Install
 
@@ -160,6 +178,9 @@ within half a second.
 | `arrows_mission_colour` | 9 | Their colour there, by the same numbers. |
 | `turn_signs` | 1 | 1 floats a bigger arrow over each turn ahead. Works with `arrows` at 0 too. |
 | `turn_signals` | 1 | 1 works your vehicle's turn signals before each turn of the route. |
+| `voice` | 1 | The spoken directions: 0 off, 1 Calm, 2 Dry, 3 Vice. |
+| `voice_volume` | 80 | How loud they are, 0 to 100. |
+| `voice_chime` | 1 | 1 sounds a chime as you reach a turn. |
 
 ## Good to know
 
@@ -209,5 +230,7 @@ chevron's colour names, where the route's points are) was learnt from
 [Route Arrows](https://github.com/SpysyWeeb/route-arrows) by SpysyWeeb, also MIT; where
 the game keeps its directions for a route was learnt from
 [GPS HUD](https://github.com/garuspl/gta6-gps-hud) by garuspl. The arrows' code
-here is x3GPS's own. The title above is set in Chakra Petch and Barlow, both under the SIL
+here is x3GPS's own. The voices were
+made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), by
+[scripts/make-voices.py](scripts/make-voices.py). The title above is set in Chakra Petch and Barlow, both under the SIL
 Open Font License.

@@ -1,6 +1,6 @@
 // x3GPS's route arrows: the game's own race chevrons, laid on the road along the waypoint's route,
 // or along a mission's when there is no waypoint. With them what else follows from the route ahead: a
-// bigger chevron floating over each turn, and the vehicle's own turn signals.
+// bigger chevron floating over each turn, the vehicle's own turn signals, and the spoken directions (talk.inc).
 // Not a header: x3gps.cpp includes this inside its namespace, after its natives.
 //
 // How the game's icons work is from Route Arrows by SpysyWeeb (MIT,
@@ -140,8 +140,8 @@ constexpr float kTurnDone = 15.0f;   // the signal stays on until the car is thi
 constexpr float kOffRoute = 25.0f;   // no signals this far from the route
 
 struct ArrowSet {
-    bool on = true, pulse = true, mission = true, signs = true, signals = true;
-    int colour = 7, mission_colour = 9, spacing = 5, reach = 200;
+    bool on = true, pulse = true, mission = true, signs = true, signals = true, chime = true;
+    int colour = 7, mission_colour = 9, spacing = 5, reach = 200, voice = 1, volume = 80;
 };
 struct Arrow {
     int slot = -1;  // the game's icon slot; -1: the record is free
@@ -174,6 +174,8 @@ ArrowSet g_set;
 Arrow g_arrows[kArrowMost], g_signs[kSignMost];
 Turn g_turns[kGpsTurnsMost]; // the turns on the part of the route read, nearest first
 int g_turn_n = 0;
+float g_turn_reach = kTurnReach; // further while the directions are spoken
+bool g_line_whole = false;       // the part of the route read reaches its end
 Signal g_signal;
 int g_signalled = 0;             // the side whose indicator is on now
 std::uint64_t g_signalled_on[2]{}; // and the vehicle it is on
@@ -251,7 +253,7 @@ void find_turns(const GpsTurn* list, std::uint32_t count)
             && (t.side == kGpsLeft || t.side == kGpsRight))
             told[told_n++] = {g_line[t.point], g_line_at[t.point], t.side == kGpsLeft ? 1 : -1, t.kind == kGpsKeep};
     }
-    const float last = (std::min)(g_line_at[g_line_n - 1], kTurnReach);
+    const float last = (std::min)(g_line_at[g_line_n - 1], g_turn_reach);
     float sum = 0.0f, weight = 0.0f, tail = 0.0f; // the bend being walked through, and where it was last seen
     for (float s = kBendOver; s <= last; s += 2.0f) {
         const float angle = bend(s, kBendOver, kBendOver), much = std::fabs(angle);
@@ -314,6 +316,7 @@ void choose_signal(Signal& now, Point car, float here, float off, float speed)
 bool read_line(float reach)
 {
     g_line_n = g_turn_n = 0;
+    g_line_whole = false;
     const std::uint8_t* slot = route_slot(g_follow);
     if (!slot)
         return false;
@@ -328,6 +331,7 @@ bool read_line(float reach)
         g_line[i] = p;
         g_line_at[i] = i ? g_line_at[i - 1] + std::hypot(p.x - g_line[i - 1].x, p.y - g_line[i - 1].y, p.z - g_line[i - 1].z) : 0.0f;
         g_line_n = i + 1;
+        g_line_whole = g_line_n == count;
         if (g_line_at[i] > reach)
             break;
     }
@@ -356,6 +360,19 @@ float along_line(Point q, float least, float most, float& off)
     }
     off = std::sqrt(best);
     return at;
+}
+
+// --- the spoken directions ---
+
+#include "talk.inc"
+Talk g_talk;
+
+void say(Words words)
+{
+    if (words.clip < 0 || (words.clip == kClipChime && !g_set.chime))
+        return;
+    voice_say(g_set.voice, g_set.volume, words.clip, words.then);
+    log("voice: clip %d%s", words.clip, words.then < 0 ? "" : " and what follows it");
 }
 
 // --- the game's icons ---
@@ -629,6 +646,9 @@ bool arrow_settings(std::uint64_t now)
     now_set.colour = number(L"arrows_colour", 7, 0, kArrowColourCount - 1);
     now_set.spacing = number(L"arrows_spacing", 5, 3, 10);
     now_set.reach = number(L"arrows_distance", 200, 50, 600);
+    now_set.volume = number(L"voice_volume", 80, 0, 100);
+    now_set.voice = now_set.volume ? number(L"voice", 1, 0, kVoices) : 0;
+    now_set.chime = option(L"voice_chime", true);
     if (now_set.reach > (kArrowMost - 3) * now_set.spacing)
         now_set.reach = (kArrowMost - 3) * now_set.spacing; // as far as the game's icons go
     const bool changed = now_set.spacing != g_set.spacing || now_set.reach != g_set.reach || now_set.on != g_set.on
@@ -682,7 +702,8 @@ void layout_signs(float here)
 void layout(Point car, float speed)
 {
     const float spacing = static_cast<float>(g_set.spacing), reach = static_cast<float>(g_set.reach);
-    if (!read_line((std::max)(reach, kSignReach) + 120.0f))
+    g_turn_reach = g_set.voice ? kTalkReach : kTurnReach;
+    if (!read_line((std::max)(reach, g_set.voice ? kTalkReach - 80.0f : kSignReach) + 120.0f))
         return; // no route to read just now: the arrows stay
     float off = 0.0f, base = -1.0f, nearest = 1e9f;
     const float here = along_line(car, 0.0f, 80.0f, off);
@@ -691,6 +712,8 @@ void layout(Point car, float speed)
         clear_arrows();
         return;
     }
+    if (g_set.voice)
+        say(choose_words(g_talk, {car, here, off, speed, g_follow == kWaypointSlot ? g_job.waypoint : 0, g_line_whole, voice_busy(), GetTickCount64()}));
     if (g_set.signs)
         layout_signs(here);
     if (!g_set.on)
@@ -781,6 +804,8 @@ void look(std::uint64_t now)
             g_pending = own_pending;
         }
     }
+    if (g_set.voice && g_driving && !g_route && g_follow == kWaypointSlot && g_talk.route && !g_talk.arrived && now - g_own_held > 500 && !waypoint_active())
+        say(route_gone(g_talk, now, voice_busy()));
     if (!g_driving || !g_route) {
         g_target = g_signal.side = 0;
         return;
@@ -808,7 +833,7 @@ void look(std::uint64_t now)
     g_layout_car = car;
     g_layout_at = now;
     float speed = 0.0f;
-    if (g_set.signals) {
+    if (g_set.signals || g_set.voice) {
         Call fast;
         fast.push_u64(me.returns[0]);
         fast.push_u64(me.returns[1]);
@@ -823,7 +848,7 @@ void arrows_step()
 {
     const std::uint64_t now = GetTickCount64();
     const bool changed = arrow_settings(now);
-    if (!g_set.on && !g_set.signs && !g_set.signals) {
+    if (!g_set.on && !g_set.signs && !g_set.signals && !g_set.voice) {
         g_signal.side = 0;
         signal(0, now);
         if (g_arrows_live) {
@@ -842,8 +867,8 @@ void arrows_step()
                 return;
             }
         g_arrows_live = true;
-        log("arrows: %s, %d m apart as far as %d m; over turns: %s; turn signals: %s", g_set.on ? "on" : "off", g_set.spacing,
-            g_set.reach, g_set.signs ? "on" : "off", g_set.signals ? "on" : "off");
+        log("arrows: %s, %d m apart as far as %d m; over turns: %s; turn signals: %s; voice: %d", g_set.on ? "on" : "off", g_set.spacing,
+            g_set.reach, g_set.signs ? "on" : "off", g_set.signals ? "on" : "off", g_set.voice);
     }
     if (changed)
         clear_arrows(); // laid afresh with the new spacing and reach

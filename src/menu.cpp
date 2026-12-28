@@ -4,6 +4,7 @@
 // shortcut: the panel is a borderless always-on-top window laid over the game's, not something drawn
 // into the game's own frames, so a capture of the game alone does not show it. Draw it in the swap
 // chain's Present if it has to be in recordings.
+#include "voice.hpp"
 #include "x3gps.hpp"
 #include "x3console.h" // x3Console's commands and buttons; does nothing when it is not installed
 
@@ -45,6 +46,8 @@ const wchar_t* const kHighways[] = {L"Off", L"Bicycles, scooters", L"Always"};
 const wchar_t* const kArrowColours[] = {L"Route", L"White", L"Yellow", L"Orange", L"Red", L"Pink", L"Purple", L"Blue", L"Green", L"Race pink"};
 constexpr COLORREF kArrowLooks[] = {RGB(168, 84, 243), RGB(240, 240, 240), RGB(240, 200, 80), RGB(255, 133, 85), RGB(224, 50, 50),
                                     RGB(255, 142, 200), RGB(132, 102, 226), RGB(93, 182, 229), RGB(114, 204, 114), RGB(255, 60, 170)};
+const wchar_t* const kVoiceNames[] = {L"Off", L"Calm", L"Dry", L"Vice"};
+static_assert(std::size(kVoiceNames) == kVoices + 1);
 constexpr int kArrowColourCount = static_cast<int>(std::size(kArrowColours));
 static_assert(std::size(kArrowLooks) == std::size(kArrowColours));
 
@@ -78,6 +81,9 @@ constexpr Row kRows[] = {
     {1, L"Mission colour", L"The arrows' colour on a mission's route.", L"arrows_mission_colour", 9, 0, kArrowColourCount - 1, 1, kArrowColours, nullptr, nullptr},
     {2, L"Floating arrows", L"Arrows in the air over the turns ahead.", L"turn_signs", 1, 0, 1, 1, nullptr, nullptr, nullptr},
     {2, L"Automatic turn signals", L"Your vehicle signals by itself before a turn on the route.", L"turn_signals", 1, 0, 1, 1, nullptr, nullptr, nullptr},
+    {2, L"Spoken directions", L"A voice calls the turns while you drive. Each says a line as you choose it.", L"voice", 1, 0, kVoices, 1, kVoiceNames, nullptr, nullptr},
+    {2, L"Voice volume", L"How loud the voice and its chime are.", L"voice_volume", 80, 0, 100, 10, nullptr, L"%", L"voice"},
+    {2, L"Corner chime", L"Two notes as you reach a turn that was called.", L"voice_chime", 1, 0, 1, 1, nullptr, nullptr, L"voice"},
     {3, L"Zoom on foot", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom", 100, 30, 300, 10, nullptr, L"%", nullptr},
     {3, L"Zoom while driving", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom_driving", 100, 30, 300, 10, nullptr, L"%", nullptr},
 };
@@ -150,6 +156,17 @@ void choose_preset(int p)
 {
     for (int i = 0; i < 3; ++i)
         set(kToggles[i], kPresets[p].values[i]);
+}
+
+// What a change to the voice, its volume or its chime sounds like, at once.
+void hear(const Row& row)
+{
+    const int voice = get(L"voice", 1), volume = get(L"voice_volume", 80);
+    if (!row.setting || std::wcsncmp(row.setting, L"voice", 5))
+        return;
+    const bool chime = !std::wcscmp(row.setting, L"voice_chime");
+    if (!chime || get(row.setting, 1))
+        voice_say(voice, volume, chime ? kClipChime : clip_call(2, kActLeft)); // voice 0 says nothing, and cuts off the one before
 }
 
 // Left (-1), right or Enter (1). Names and switches go round at the ends, numbers stop there.
@@ -420,9 +437,15 @@ LRESULT CALLBACK keys(int code, WPARAM w, LPARAM l)
     switch (key.vkCode) {
     case VK_UP: g_row = (g_row + rows_in(g_tab) - 1) % rows_in(g_tab); break;
     case VK_DOWN: g_row = (g_row + 1) % rows_in(g_tab); break;
-    case VK_LEFT: change(row_at(g_tab, g_row), -1); break;
+    case VK_LEFT:
+        change(row_at(g_tab, g_row), -1);
+        hear(row_at(g_tab, g_row));
+        break;
     case VK_RIGHT:
-    case VK_RETURN: change(row_at(g_tab, g_row), 1); break;
+    case VK_RETURN:
+        change(row_at(g_tab, g_row), 1);
+        hear(row_at(g_tab, g_row));
+        break;
     case 'Q':
     case 'E':
         if (!letter_is_ours())

@@ -23,6 +23,7 @@
 #include <string>
 
 #include "native_hook.hpp"
+#include "voice.hpp"
 #include "x3gps.hpp"
 
 namespace {
@@ -1212,6 +1213,7 @@ DWORD WINAPI start(void*)
 } // namespace
 
 const wchar_t* x3gps_ini() { return g_ini.c_str(); }
+void x3gps_log(const char* line) { log("%s", line); }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*)
 {

@@ -137,6 +137,15 @@ all but straight and leaves some out. So x3GPS's signs and turn signals come fro
 (`find_turns` in `src/arrows.inc`), and the list only lowers how much of a bend is a turn: 25 degrees
 near a direction, 50 elsewhere. The degrees are chosen by reasoning, not yet tried on the game's routes.
 
+**The spoken directions** go by the same turns (`src/talk.inc`: what to say and when; `src/voice.cpp`:
+playing it). The clips are whole sentences made with Kokoro by `scripts/make-voices.py`, 54 a voice,
+IMA ADPCM in `assets/*.voice`, and resources in the DLL, since the release is the DLL alone. Windows'
+wave output plays them on a thread of its own; nothing in the game's sound is touched. A turn is told
+by its place, so the route planned anew does not call it twice. Nothing is queued: while a line plays,
+the next waits and is then chosen for where the car is. The arrival is said 35 m before the route's end,
+or when the waypoint goes with less than 80 m left; how near the game lets the car come before it
+takes the waypoint away has not been measured, nor have these distances been driven yet.
+
 **The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`, seen working in the
 game on 2026-12-27. Read only: it does
 nothing for a vehicle that is gone (the handle is resolved and checked), and setting an indicator that

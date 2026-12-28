@@ -6,6 +6,14 @@ branch.
 
 ## Unreleased
 
+### Added
+
+- **Spoken directions.** A voice calls the turns while you drive: "In two hundred yards, turn left",
+  from four hundred yards when you are fast, two turns close together in one breath, a chime at the
+  corner itself, and a word at the start, on arrival and when you drive the wrong way. Three voices,
+  each with lines of its own: **Calm**, **Dry** and **Vice**. In the menu's Turns tab, with the
+  volume and a switch for the chime; choosing a voice says a line in it.
+
 ### Fixed
 
 - **Floating arrows and turn signals only at real turns.** They took every left and right in the

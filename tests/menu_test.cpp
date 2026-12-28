@@ -37,6 +37,8 @@ void picture(const std::wstring& folder, const wchar_t* name)
 } // namespace
 
 const wchar_t* x3gps_ini() { return g_file.c_str(); }
+int g_said_voice = -1, g_said_volume = -1, g_said_clip = -1; // what the menu had said last
+void voice_say(int voice, int volume, int clip, int) { g_said_voice = voice, g_said_volume = volume, g_said_clip = clip; }
 
 int wmain(int count, wchar_t** args)
 {
@@ -73,6 +75,19 @@ int wmain(int count, wchar_t** args)
     gps_command("arrows_spacing 99", nullptr);
     check(get(L"arrows_spacing", 0) == 10, "the console's value is not held to the range");
     set(L"arrows_spacing", 5);
+
+    for (const Row& row : kRows)
+        if (row.setting && !std::wcscmp(row.setting, L"voice")) {
+            change(row, 1);
+            hear(row);
+            check(g_said_voice == 2 && g_said_volume == 80 && g_said_clip == clip_call(2, kActLeft), "a voice chosen does not say a line in it");
+            set(L"voice", 1);
+            g_said_clip = -1;
+        } else {
+            hear(row);
+            check((g_said_clip >= 0) == (row.setting && !std::wcsncmp(row.setting, L"voice", 5)), "speaks for the wrong option:", row.label);
+            g_said_clip = -1;
+        }
 
     ULONG_PTR shapes = 0;
     const Gdiplus::GdiplusStartupInput input;

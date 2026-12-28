@@ -12,6 +12,10 @@
 #include <iterator>
 #include <string>
 
+#include "voice.hpp"
+void voice_say(int, int, int, int) {}
+bool voice_busy() { return false; }
+
 namespace {
 
 struct Point {
@@ -43,6 +47,10 @@ bool slot_flag(std::uint32_t, int) { return false; }
 enum class Wheel { Unknown, Other, Player };
 Wheel g_wheel = Wheel::Player;
 std::uint64_t g_vehicle[2]{};
+struct Seen {
+    std::int32_t waypoint = 0;
+} g_job;
+bool waypoint_active() { return false; }
 #include "arrows.inc"
 
 int g_failed = 0;
@@ -54,6 +62,128 @@ void expect(bool good, const char* what)
     }
 }
 bool near_to(float a, float b) { return std::fabs(a - b) < 0.01f; }
+
+// Drives along a route at `speed` as the game would show it, with the points passed dropped, and
+// gives every line said: "gone" metres from the start and which clips. A line takes two and a half seconds.
+struct Said {
+    float gone;
+    Words words;
+};
+int drive(Talk& talk, const Point* route, int points, float speed, Said* said, int most, std::int32_t waypoint, std::uint64_t& now, float from = 0.0f)
+{
+    int n = 0;
+    std::uint64_t quiet_at = 0;
+    float total = 0.0f;
+    for (int i = 1; i < points; ++i)
+        total += flat(route[i - 1], route[i]);
+    g_turn_reach = kTalkReach;
+    for (float gone = from; gone < total; gone += speed * 0.066f, now += 66) {
+        float at[32] = {};
+        int first = 0;
+        for (int i = 1; i < points; ++i) {
+            at[i] = at[i - 1] + flat(route[i - 1], route[i]);
+            if (at[i] <= gone)
+                first = i;
+        }
+        g_line_n = 0;
+        for (int i = first; i < points && (!g_line_n || g_line_at[g_line_n - 1] <= kTalkReach + 40.0f); ++i) {
+            g_line[g_line_n] = route[i];
+            g_line_at[g_line_n++] = at[i] - at[first];
+        }
+        g_line_whole = first + g_line_n == points;
+        if (g_line_n < 2)
+            break;
+        find_turns(nullptr, 0);
+        const Point car = line_point(gone - at[first]);
+        const Words words = choose_words(talk, {car, gone - at[first], 0.0f, speed, waypoint, g_line_whole, now < quiet_at, now});
+        if (words.clip < 0)
+            continue;
+        if (n < most)
+            said[n] = {gone, words};
+        ++n;
+        quiet_at = now + (words.clip == kClipChime ? 550 : 2500);
+    }
+    return n;
+}
+
+void test_talk()
+{
+    // 600 m east, left, 50 m north, right, 400 m east, right, 300 m south to the end.
+    const Point route[] = {{0, 0}, {200, 0}, {400, 0}, {600, 0}, {600, 50}, {800, 50}, {1000, 50}, {1000, -100}, {1000, -250}};
+    const int points = static_cast<int>(std::size(route));
+    Said said[16];
+    std::uint64_t now = 100000;
+    Talk talk;
+    auto is = [&](int i, int clip, int then, float least, float most) {
+        const bool good = said[i].words.clip == clip && said[i].words.then == then && said[i].gone >= least && said[i].gone <= most;
+        if (!good)
+            std::printf("  line %d is clip %d, %d at %.0f m\n", i, said[i].words.clip, said[i].words.then, said[i].gone);
+        return good;
+    };
+    int n = drive(talk, route, points, 15.0f, said, 16, 7, now);
+    expect(n == 7, "in town: the start, two calls, three chimes and the arrival");
+    expect(is(0, kClipStart, -1, 0, 5), "a new waypoint is announced at once");
+    expect(is(1, clip_lead(2, kActLeft), clip_then(kActRight), 395, 415), "left in two hundred yards, then right, in one breath");
+    expect(is(2, kClipChime, -1, 570, 590), "the chime at the first corner");
+    expect(is(3, kClipChime, -1, 620, 640), "the second corner has only its chime");
+    expect(is(4, clip_call(2, kActRight), -1, 845, 865), "right in two hundred yards");
+    expect(is(5, kClipChime, -1, 1020, 1040), "the chime at the last corner");
+    expect(is(6, kClipArrived, -1, 1310, 1335), "arrived");
+
+    talk = {};
+    n = drive(talk, route, points, 45.0f, said, 16, 8, now);
+    expect(is(1, clip_lead(4, kActLeft), clip_then(kActRight), 190, 215), "at speed: called from four hundred yards");
+    expect(is(2, clip_lead(2, kActLeft), clip_then(kActRight), 350, 420), "and once more nearer");
+
+    talk = {};
+    n = drive(talk, route, points, 15.0f, said, 16, 9, now, 560.0f);
+    expect(is(0, kClipStart, -1, 555, 565) && n > 1 && said[1].words.clip != clip_call(2, kActLeft), "a waypoint set just before a turn");
+
+    // A mission's route: the turns only.
+    talk = {};
+    n = drive(talk, route, points, 15.0f, said, 16, 0, now);
+    expect(n == 5 && is(0, clip_lead(2, kActLeft), clip_then(kActRight), 395, 415), "a mission's route: no start and no arrival");
+
+    // The same corner come to again is called again; while something is said, nothing is.
+    talk = {};
+    talk.route = 7;
+    now += 60000;
+    n = drive(talk, route, points, 15.0f, said, 16, 7, now);
+    const int before = n;
+    now += 5000;
+    n = drive(talk, route, points, 15.0f, said, 16, 7, now);
+    expect(before == 6 && n == 6, "the same way again: the same calls again");
+
+    // U-turn, close: a word without a distance.
+    const Point back[] = {{0, 0}, {30, 0}, {-200, 0}};
+    talk = {};
+    talk.route = 7;
+    n = drive(talk, back, 3, 8.0f, said, 16, 7, now);
+    expect(n >= 1 && is(0, clip_call(0, kActUTurn), -1, 0, 5), "a U-turn 30 m on");
+
+    // Driving away from where the route goes.
+    g_line_n = 2, g_line[0] = {0, 0}, g_line[1] = {400, 0}, g_line_at[0] = 0, g_line_at[1] = 400, g_line_whole = false, g_turn_n = 0;
+    talk = {};
+    talk.route = 7;
+    int warned = 0;
+    float at = 0.0f;
+    for (int i = 0; i < 90; ++i, now += 66) {
+        const Words words = choose_words(talk, {{300.0f - 10.0f * 0.066f * i, 0, 0}, 300.0f - 10.0f * 0.066f * i, 0.0f, 10.0f, 7, false, false, now});
+        warned += words.clip == kClipWrongWay;
+        if (words.clip == kClipWrongWay)
+            at = 0.066f * i;
+    }
+    expect(warned == 1 && at > 2.9f && at < 4.0f, "the wrong way for three seconds: said once");
+
+    // The game takes the waypoint away before the end is in reach.
+    talk = {};
+    talk.route = 7, talk.left = 60.0f, talk.left_at = now;
+    expect(route_gone(talk, now + 600, false).clip == kClipArrived && route_gone(talk, now + 700, false).clip < 0, "the route gone near its end: arrived, once");
+    talk = {};
+    talk.route = 7, talk.left = 500.0f, talk.left_at = now;
+    expect(route_gone(talk, now + 600, false).clip < 0, "the waypoint removed far from it: nothing");
+    expect(clip_then(kActUTurn) == kClipCount - 1, "the clips' numbers end where the count does");
+}
 
 } // namespace
 
@@ -172,6 +302,8 @@ int main()
     g_set.mission = false;
     g_follow = kMissionSlot;
     expect(followed(false, true, 9000) == kWaypointSlot, "switched off: the waypoint's route only");
+
+    test_talk();
 
     std::printf(g_failed ? "%d check(s) failed\n" : "arrows: all checks passed\n", g_failed);
     return g_failed ? 1 : 0;
