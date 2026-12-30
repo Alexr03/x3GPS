@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(x3gps VERSION 0.4.0 LANGUAGES CXX) # the release workflow checks a release branch against this
+project(x3gps VERSION 0.5.0 LANGUAGES CXX) # the release workflow checks a release branch against this
 
 add_library(x3gps SHARED src/x3gps.cpp src/menu.cpp src/voice.cpp src/x3gps.rc)
 set(voices ${CMAKE_SOURCE_DIR}/assets/calm.voice ${CMAKE_SOURCE_DIR}/assets/dry.voice ${CMAKE_SOURCE_DIR}/assets/vice.voice)

@@ -90,7 +90,7 @@ refused, not patched).
   setting returns to 100 or the game changes config. `HUD::SET_RADAR_ZOOM_TO_DISTANCE` only hands a
   number to the HUD (manager `+0x45c`, flag bit 1 of `+0x452`) and showed no change.
 - **The minimap's place and size** (`src/minimap.inc`). Read from the exe and from the running game's
-  memory on 2026-12-30; not seen on the screen yet. The HUD's minimap is one of the game's own UI
+  memory on 2026-12-30; moving and resizing were seen working in the game that day. The HUD's minimap is one of the game's own UI
   objects, not Scaleform. Its update is `0xB83EC0` (element), on the UI's thread. From the element up
   (`+0x70` is the parent): the group, the frame, a stack (vtable `0x631AD00`), a content box, a region of the
   screen (vtable `0x6312440`), the screen. The region holds nothing but this.
@@ -109,7 +109,7 @@ refused, not patched).
     game's exact values.
   - The map is drawn to a picture of its own that the HUD stretches, so a big minimap may look soft.
 - **North up.** The manager's `+0x450` (16 bits) is the heading the map is locked at, -360 for none. x3GPS
-  writes 0 only over -360, and puts back only its own. Not seen on the screen yet.
+  writes 0 only over -360, and puts back only its own. Not confirmed on the screen yet.
 
 No route is planned while the player is on foot (the game's own behaviour), so the trials wait until
 the player is in a vehicle. The game's own route is shown while they run. They stop early: at the

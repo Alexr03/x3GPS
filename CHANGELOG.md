@@ -4,7 +4,7 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
-## Unreleased
+## 0.5.0
 
 ### Added
 

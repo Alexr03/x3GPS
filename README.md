@@ -16,6 +16,7 @@ the route, and lets you set the minimap's zoom. It is one DLL with its own in-ga
   <img src="docs/x3gps-menu.png" alt="The menu's Routes tab" width="425">
   <img src="docs/x3gps-menu-stops.png" alt="The menu's Stops tab" width="425">
   <img src="docs/x3gps-menu-arrows.png" alt="The menu's Arrows tab" width="425">
+  <img src="docs/x3gps-menu-style.png" alt="The menu's Style tab" width="425">
   <img src="docs/x3gps-menu-turns.png" alt="The menu's Turns tab" width="425">
   <img src="docs/x3gps-menu-minimap.png" alt="The menu's Minimap tab" width="425">
 </p>
