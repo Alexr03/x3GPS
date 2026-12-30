@@ -105,6 +105,18 @@ still.
 | On mission routes | On, Off: arrows along a mission's route when you have no waypoint | On |
 | Mission colour | The same colours | Race pink |
 
+The **Style** tab makes them stand out less, or more:
+
+| Menu row | Choices | Starts at |
+| --- | --- | --- |
+| Arrow style | Subtle, Normal, Bold: sets the four rows below together | Normal |
+| Opacity | 10 to 100%. The floating arrows and the line follow it too | 100% |
+| Size | 50 to 200% | 100% |
+| Far arrows fade | On: the further ahead an arrow is, the fainter | Off |
+| Arrows show | All of the route, fewer on its straights, or only near turns | All |
+
+Subtle is 50% opacity, 80% size, far arrows faded and fewer on straights. Bold is 140% size.
+
 - The colours are the game's own, so they follow its colour-blind settings.
 - The game has about 67 arrows to give, so 5 m apart they reach 320 m however far the distance is
   set. Space them wider to reach further.
@@ -164,7 +176,7 @@ x3GPS is for game build 1.0.2.1. On any other build it does nothing and says so 
 | Key | Does |
 | --- | --- |
 | Home | Opens and closes the menu |
-| Q, E | Change the tab: Routes, Stops, Arrows, Turns or Minimap |
+| Q, E | Change the tab: Routes, Stops, Arrows, Style, Turns or Minimap |
 | Up, Down | Move between rows |
 | Left, Right, Enter | Change the row. Where it says Enter: do it |
 | Backspace, Escape | Close |
@@ -186,7 +198,7 @@ A fresh install starts on Smart.
 **Avoid highways**, on the same tab, is not part of a preset: Off, Bicycles and scooters, or Always. When the pin or you
 are on a highway and there is no other way, the route uses the highway after all.
 
-See [Stops](#stops) for the Stops tab, [Route arrows](#route-arrows) for the Arrows tab, and
+See [Stops](#stops) for the Stops tab, [Route arrows](#route-arrows) for the Arrows and Style tabs, and
 [Turns](#turns) for the Turns tab.
 
 ## Settings file
@@ -213,6 +225,10 @@ within half a second.
 | `arrows_spacing` | 5 | Metres from one arrow to the next, 3 to 10. |
 | `arrows_distance` | 200 | How far ahead the arrows reach, 50 to 600 m. The game has about 67 arrows to give, so 5 m apart they reach 320 m. |
 | `arrows_pulse` | 1 | 1 pulses the arrows in a wave that runs away from you; 0 leaves them still. |
+| `arrows_opacity` | 100 | How strong the arrows and the line are, 10 to 100%. |
+| `arrows_size` | 100 | How big the arrows on the road are, 50 to 200%. |
+| `arrows_far_fade` | 0 | 1 makes arrows fainter the further ahead they are. |
+| `arrows_show` | 0 | 0 arrows all along the route, 1 fewer on straights, 2 only near turns. |
 | `arrows_mission` | 1 | 1 lays them along a mission's route too, when you have no waypoint. |
 | `arrows_mission_colour` | 9 | Their colour there, by the same numbers. |
 | `turn_signs` | 1 | 1 floats a bigger arrow over each turn ahead. Works with `arrows` at 0 too. |

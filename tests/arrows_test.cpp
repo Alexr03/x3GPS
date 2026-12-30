@@ -301,6 +301,47 @@ void check_line()
     }
 }
 
+// The arrows' strength, and where they lie while a car drives 700 m with one turn: laid as layout() does.
+void test_looks()
+{
+    const ArrowSet before = g_set;
+    g_strength = kFull;
+    g_set.reach = 200;
+    expect(strength_at(20.0f, kFull, true) == 100 && strength_at(200.0f, kFull, true) == 100, "as it comes: every arrow whole");
+    g_set.opacity = 50;
+    expect(strength_at(20.0f, kFull, true) == 50 && strength_at(20.0f, 0, true) == 0, "half opacity: half strength, and still gone when passed");
+    g_set.opacity = 10, g_set.far_fade = true;
+    expect(strength_at(200.0f, 1, true) == 1, "the faintest arrow is still told from one that is gone");
+    g_set.opacity = 100;
+    expect(strength_at(40.0f, kFull, true) == 100 && strength_at(200.0f, kFull, true) == 20 && strength_at(150.0f, kFull, false) == 100, "far arrows fade, floating ones do not");
+    for (int m = 10; m < 200; ++m)
+        expect(strength_at(static_cast<float>(m), kFull, true) >= strength_at(m + 1.0f, kFull, true), "a nearer arrow is never fainter");
+
+    g_turn_n = 1;
+    g_turns[0] = {{}, 400.0f, 1};
+    const float spacing = 5.0f, reach = 200.0f;
+    for (const int show : {kShowAll, kShowFewer, kShowTurns}) {
+        g_set.show = show;
+        std::vector<float> lying;
+        int straight = 0, turn = 0, late = 0;
+        for (float here = 0.0f; here < 500.0f; here += 1.0f) {
+            std::erase_if(lying, [&](float at) { return at - here < kGone; });
+            const float first = here + kFirst, base = lying.empty() ? first : *std::min_element(lying.begin(), lying.end());
+            for (float s = base - std::floor((base - first) / spacing) * spacing; s <= here + reach; s += spacing)
+                if (wanted_at(s, spacing, lying.data(), static_cast<int>(lying.size()))) {
+                    lying.push_back(s);
+                    (s > 400.0f - kNearBefore && s < 400.0f + kNearAfter ? turn : straight)++;
+                    late += here > 0.0f && s < here + reach - spacing * kFewer;
+                }
+        }
+        expect(turn >= 14 && turn <= 16, "near the turn the arrows lie a spacing apart");
+        expect(!late, "no arrow springs up close to the car");
+        expect(show == kShowAll ? straight > 110 : show == kShowFewer ? straight > 25 && straight < 35 : straight == 0, "as many on the straights as asked for");
+    }
+    g_set = before;
+    g_strength = g_turn_n = 0;
+}
+
 } // namespace
 
 int main()
@@ -419,6 +460,7 @@ int main()
     g_follow = kMissionSlot;
     expect(followed(false, true, 9000) == kWaypointSlot, "switched off: the waypoint's route only");
 
+    test_looks();
     test_talk();
     check_line();
 
