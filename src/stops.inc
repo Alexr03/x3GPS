@@ -40,8 +40,10 @@ constexpr Code kIconCode[] = { // only called
     {kTakeStyleRva, 8, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x8A, 0x81}},
     {kSetWaypointRva, 8, {0x48, 0x83, 0xEC, 0x38, 0xC5, 0xFB, 0x10, 0x02}},
 };
-constexpr Code kMapPress = {kMapPressRva, 16, {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x50, 0xC5, 0xF8, 0x29, 0x74, 0x24, 0x40, 0xC5, 0xFB, 0x10}};
+// kMapPressRva is not checked: it is only called, and Vodka Continued patches its first 20 bytes for wide
+// screens, in two places and not always in the same order as x3GPS starts.
 constexpr Code kMapClear = {kMapClearRva - 7, 8, {0x74, 0x4C, 0x4C, 0x89, 0xF1, 0x31, 0xD2, 0xE8}};
+constexpr Code kMapUpdate = {kMapUpdateRva, 6, {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68}}; // whole instructions, for the detour
 
 std::atomic<int> g_stops_state{kStopsOn};     // for the menu
 std::atomic<bool> g_stops_dead{false};       // a fault in here: the map is the game's own again
@@ -656,6 +658,10 @@ void after_map()
     }
     const Press done = p;
     p = {};
+    if (pressed) {
+        constexpr const char* kPressed[] = {"for the waypoint", "on a stop", "for a stop", "for a stop, no room"};
+        log("stops: a click on the map, %s%s", kPressed[done.kind], done.fit ? ", held" : "");
+    }
     if (done.kind == Press::Remove) {
         drop_stops([&](const Stop& s) { return s.handle == done.stop; });
         route_changed();
@@ -721,12 +727,11 @@ bool install_icons()
 }
 bool install_stops()
 {
-    if (!is_function(kMapPress.rva, kMapPress.bytes, kMapPress.count) || !is_code(kMapClear.rva, kMapClear.bytes, kMapClear.count))
+    if (!is_code(kMapUpdate.rva, kMapUpdate.bytes, kMapUpdate.count) || !is_code(kMapClear.rva, kMapClear.bytes, kMapClear.count))
         return false;
     if (!patch_call(kMapClearRva, kClearWaypointRva, reinterpret_cast<void*>(&map_clear_hook)))
         return false;
-    constexpr std::uint8_t kStart[6] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68};
-    g_map_update = reinterpret_cast<MapUpdate>(native_hook::detour(g_base + kMapUpdateRva, 6, fnv(kStart, 6), reinterpret_cast<void*>(&map_update_hook)));
+    g_map_update = reinterpret_cast<MapUpdate>(native_hook::detour(g_base + kMapUpdateRva, kMapUpdate.count, fnv(kMapUpdate.bytes, kMapUpdate.count), reinterpret_cast<void*>(&map_update_hook)));
     return g_map_update != nullptr;
 }
 

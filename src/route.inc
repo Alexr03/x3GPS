@@ -763,11 +763,13 @@ bool is_code(std::uint32_t rva, const void* bytes, std::size_t count)
     const std::uint8_t* is = title(rva);
     if (!std::memcmp(is, bytes, count))
         return true;
-    log("the game's code at %x is not as expected: %02x %02x %02x %02x %02x %02x %02x %02x", rva, is[0], is[1], is[2], is[3], is[4], is[5], is[6], is[7]);
+    const auto* want = static_cast<const std::uint8_t*>(bytes);
+    const std::size_t i = static_cast<std::size_t>(std::mismatch(is, is + count, want).first - is);
+    log("the game's code at %x is not as expected: %02x and not %02x at byte %zu of %zu", rva, is[i], want[i], i, count);
     return false;
 }
 // The same for the start of a function that is only called. A runner or another mod may have put its own hook
-// there (Vodka Continued has one where the map looks what is under the cursor): calling through it is fine.
+// there: calling through it is fine.
 bool is_function(std::uint32_t rva, const void* bytes, std::size_t count)
 {
     const std::uint8_t* is = title(rva);
