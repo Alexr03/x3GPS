@@ -68,6 +68,13 @@ refused, not patched).
   from itself (before 0.3.2 it waited for a tick to set them, so it never ran).
   The better side waits for the next script tick, which plans once more in full. Seen in the
   game on 2026-12-19, beside VISE: six changes on the map each planned again, no fault.
+- **The arrows and the game's drawing.** The title function at RVA `0x22B040` copies the icons in use
+  (count at `0x914B5D8`, slots at `0x914B7E0`) to the list it draws (`0x9155FF0`) without taking the
+  icons' lock (`0x91607F0`), which create, remove and the others all take. Remove empties a slot's
+  definition before it takes the slot off the list, so a copy at that moment held a null definition,
+  read at `0x39F8CC5` (issue #22). x3GPS runs the copy holding that lock. Reproduced on 2026-12-30
+  outside the game, with the title's own create, remove and copy on two threads: a crash within a
+  hundred copies as it is, none in 1.2 million with the lock.
 - **The tick.** With no script extender loaded to give one, the tick rides on three natives the game's
   scripts call all the time (`kTickNatives`): their handlers are detoured, and a call that comes
   from the title's own code runs the tick first, at most 60 times a second. `x3gps.log` names the

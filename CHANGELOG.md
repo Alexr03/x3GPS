@@ -33,6 +33,8 @@ branch.
   game's own directions, even where the route runs all but straight, and missed turns the game gives
   no direction for. They now go by how much the route bends. The floating arrow hangs over the middle
   of the turn, not where its direction begins (#20).
+- **A rare crash while driving with the arrows on.** The game could draw an arrow at the very moment
+  x3GPS removed it, and crash. Found and traced by lucas-martinati (#22).
 
 ## 0.4.0
 

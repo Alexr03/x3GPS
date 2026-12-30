@@ -1129,6 +1129,31 @@ void frame_hook()
     g_frame();
 }
 
+// --- the game's copy of its icons for drawing ---
+//
+// Each frame, on another thread than the scripts', the game copies its icons to the list it draws.
+// Whatever changes an icon takes the icons' lock, but this copy does not, so an arrow being removed at
+// that moment was copied without its definition and the game crashed drawing it, at RVA 0x39F8CC5, or
+// crashed in the copy itself, on what the removal had freed (issue #22, found by lucas-martinati).
+// So the copy is run holding that lock: then no icon changes
+// under it, x3GPS's or the game's own. It cannot deadlock: under the lock the copy only computes and
+// takes and gives back memory, as the icon functions themselves do.
+constexpr std::uint32_t kIconCopyRva = 0x0022B040, kIconLockRva = 0x91607F0;
+constexpr std::size_t kIconCopyStolen = 6; // push r15; push r14; push r12
+constexpr std::uint64_t kIconCopyHash = 0xfe94e8447ef08eb7ULL; // FNV-1a 64 of those bytes
+std::atomic<void (*)()> g_icon_copy{nullptr};
+
+void icon_copy_hook()
+{
+    void (*copy)() = nullptr;
+    while (!(copy = g_icon_copy)) // called between the patch and the store of what it returned
+        _mm_pause();
+    void* lock = reinterpret_cast<void*>(g_base + kIconLockRva);
+    reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockEnterRva)(lock);
+    copy();
+    reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockLeaveRva)(lock);
+}
+
 // --- a script extender's tick ---
 //
 // ViceHook runs a function registered with it on the game's script thread, and VISE ships a
@@ -1212,6 +1237,10 @@ DWORD WINAPI start(void*)
     g_frame = static_cast<void (*)()>(native_hook::detour(g_base + kFrameRva, kFrameStolen, kFrameHash, &frame_hook));
     if (!g_frame)
         log("the game's frame function is not the expected code: a setting changed on the pause map takes effect when the map is closed");
+    g_icon_copy = reinterpret_cast<void (*)()>(
+        native_hook::detour(g_base + kIconCopyRva, kIconCopyStolen, kIconCopyHash, reinterpret_cast<void*>(&icon_copy_hook)));
+    if (!g_icon_copy)
+        log("the game's copy of its icons is not the expected code: with arrows on, the game may rarely crash as one is removed");
     if (is_function(kShowMarkerRva, kShowMarkerCode, sizeof kShowMarkerCode))
         g_close_markers = reinterpret_cast<void (*)()>(native_hook::detour(g_base + kCloseMarkersRva, kCloseMarkersStolen, fnv(kCloseMarkersCode, kCloseMarkersStolen), reinterpret_cast<void*>(&close_markers_hook)));
     g_line_works = g_close_markers != nullptr;
