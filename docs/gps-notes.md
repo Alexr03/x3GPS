@@ -161,7 +161,9 @@ wave output plays them on a thread of its own; nothing in the game's sound is to
 by its place, so the route planned anew does not call it twice. Nothing is queued: while a line plays,
 the next waits and is then chosen for where the car is. The arrival is said 35 m before the route's end,
 or when the waypoint goes with less than 80 m left; how near the game lets the car come before it
-takes the waypoint away has not been measured, nor have these distances been driven yet.
+takes the waypoint away has not been measured. A turn is called once, eight seconds before it (200 to
+400 yards), and only with words that end two seconds before it; else it has its chime alone. Until
+2026-12-30 a call was repeated nearer, which at speed ran 400, 300 and 200 yards together.
 
 **The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`, seen working in the
 game on 2026-12-27. Read only: it does

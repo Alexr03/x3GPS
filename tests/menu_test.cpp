@@ -43,6 +43,8 @@ int x3gps_find_metres() { return 640; }
 int x3gps_stops() { return kStopsOn; }
 int x3gps_auto() { return kAutoOff; }
 int g_said_voice = -1, g_said_volume = -1, g_said_clip = -1; // what the menu had said last
+bool g_speaking = false;
+bool voice_busy() { return g_speaking; }
 void voice_say(int voice, int volume, int clip, int) { g_said_voice = voice, g_said_volume = volume, g_said_clip = clip; }
 
 int wmain(int count, wchar_t** args)
@@ -97,13 +99,18 @@ int wmain(int count, wchar_t** args)
         if (row.setting && !std::wcscmp(row.setting, L"voice")) {
             change(row, 1);
             hear(row);
-            check(g_said_voice == 2 && g_said_volume == 80 && g_said_clip == clip_call(2, kActLeft), "a voice chosen does not say a line in it");
+            check(g_said_voice == 2 && g_said_volume == 20 && g_said_clip == kClipStart, "a voice chosen does not say a line in it");
             set(L"voice", 1);
             g_said_clip = -1;
         } else {
             hear(row);
             check((g_said_clip >= 0) == (row.setting && !std::wcsncmp(row.setting, L"voice", 5)), "speaks for the wrong option:", row.label);
+            check(g_said_clip <= kClipChime, "says a direction for a change:", row.label);
             g_said_clip = -1;
+            g_speaking = true;
+            hear(row);
+            check(g_said_clip < 0, "cuts off what is being said:", row.label);
+            g_speaking = false;
         }
 
     ULONG_PTR shapes = 0;

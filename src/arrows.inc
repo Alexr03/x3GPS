@@ -140,7 +140,7 @@ constexpr float kOffRoute = 25.0f;   // no signals this far from the route
 
 struct ArrowSet {
     bool on = true, line = false, pulse = true, mission = true, signs = true, signals = true, chime = true;
-    int colour = 7, mission_colour = 9, spacing = 5, reach = 200, voice = 1, volume = 80;
+    int colour = 7, mission_colour = 9, spacing = 5, reach = 200, voice = 1, volume = 20;
 };
 struct Arrow {
     int slot = -1;  // the game's icon slot; -1: the record is free
@@ -366,12 +366,13 @@ float along_line(Point q, float least, float most, float& off)
 #include "talk.inc"
 Talk g_talk;
 
-void say(Words words)
+void say(Words words, float speed)
 {
-    if (words.clip < 0 || (words.clip == kClipChime && !g_set.chime))
+    // At volume 0 the talk goes on unheard, so that nothing is told over again when it is turned up.
+    if (words.clip < 0 || !g_set.volume || (words.clip == kClipChime && !g_set.chime))
         return;
     voice_say(g_set.voice, g_set.volume, words.clip, words.then);
-    log("voice: clip %d%s", words.clip, words.then < 0 ? "" : " and what follows it");
+    log("voice: clip %d%s, at %.0f m/s", words.clip, words.then < 0 ? "" : " and what follows it", speed);
 }
 
 // --- the game's icons ---
@@ -770,8 +771,8 @@ bool arrow_settings(std::uint64_t now)
     now_set.colour = number(L"arrows_colour", 7, 0, kArrowColourCount - 1);
     now_set.spacing = number(L"arrows_spacing", 5, 3, 10);
     now_set.reach = number(L"arrows_distance", 200, 50, 600);
-    now_set.volume = number(L"voice_volume", 80, 0, 100);
-    now_set.voice = now_set.volume ? number(L"voice", 1, 0, kVoices) : 0;
+    now_set.volume = number(L"voice_volume", 20, 0, 100);
+    now_set.voice = number(L"voice", 1, 0, kVoices);
     now_set.chime = option(L"voice_chime", true);
     if (now_set.reach > (kArrowMost - 3) * now_set.spacing)
         now_set.reach = (kArrowMost - 3) * now_set.spacing; // as far as the game's icons go
@@ -837,7 +838,7 @@ void layout(Point car, float speed)
         return;
     }
     if (g_set.voice)
-        say(choose_words(g_talk, {car, here, off, speed, g_follow == kWaypointSlot ? g_job.waypoint : 0, g_line_whole, voice_busy(), GetTickCount64()}));
+        say(choose_words(g_talk, {car, here, off, speed, g_follow == kWaypointSlot ? g_job.waypoint : 0, g_line_whole, voice_busy(), GetTickCount64()}), speed);
     if (g_set.signs)
         layout_signs(here);
     if (g_set.on && g_set.line)
@@ -931,7 +932,7 @@ void look(std::uint64_t now)
         }
     }
     if (g_set.voice && g_driving && !g_route && g_follow == kWaypointSlot && g_talk.route && !g_talk.arrived && now - g_own_held > 500 && !waypoint_active())
-        say(route_gone(g_talk, now, voice_busy()));
+        say(route_gone(g_talk, now, voice_busy()), 0.0f);
     if (!g_driving || !g_route) {
         g_target = g_signal.side = 0;
         return;
