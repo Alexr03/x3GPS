@@ -23,7 +23,8 @@ constexpr std::uint32_t kSetWaypointRva = 0x22E06E0,   // void (waypoint, x and 
                         kMapClearRva = 0x232547F,      // the map's call of that, for a click on the waypoint itself
                         kMapUpdateRva = 0x2325160,     // void (cursor): once a frame while the map is open
                         kMapPressRva = 0x2324150;      // bool (cursor): what lies under it, for a press
-constexpr std::size_t kCursorHover = 0x7C, kCursorPress = 0xB0, kCursorPick = 0xB1; // the icon under it; the two flags of a press for the waypoint
+constexpr std::size_t kCursorHover = 0x7C, kCursorPress = 0xB0, kCursorPick = 0xB1, // the icon under it; the two flags of a press for the waypoint
+                      kCursorAt = 0x140, kViewCentre = 0x300;                       // where the cursor is, in pixels; the middle of the map, and the height it is seen from
 constexpr std::uint32_t kRing = 0x3900F5CF; // the style of an icon chosen as the waypoint
 constexpr std::uint32_t kPinColours[kStopMost] = {0xFF2ED2FF, 0xFF1A82FF, 0xFF3C3CF0, 0xFFC864FF, 0xFFFF5AA0, 0xFFFF7D41, 0xFF5AC85A, 0xFFF5F5F5};
 
@@ -511,9 +512,12 @@ struct Hold {
     bool down = false, moved = false, fired = false, waits = false;
     std::uint64_t since = 0, frame = 0;
     POINT at{};
+    float cursor[2] = {}; // the game's own cursor, and the map's middle: while the map is dragged the system's may stand still
+    Point centre;
 } g_hold;
 constexpr std::uint64_t kHoldMs = 500;
 constexpr int kHoldStill = 8; // pixels: more than that moves the map
+constexpr float kCentreStill = 1.0f; // metres
 
 bool in_front()
 {
@@ -524,11 +528,11 @@ bool in_front()
 bool key_down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 
 // The view the cursor's owner has, or null when the game itself would not touch its map now.
-bool map_ready(const std::uint8_t* cursor)
+const std::uint8_t* map_view(const std::uint8_t* cursor)
 {
     const auto* owner = rd<const std::uint8_t*>(cursor, 0x30);
     const auto* view = owner ? rd<const std::uint8_t*>(owner, 0x10) : nullptr;
-    return view && rd<const std::uint8_t*>(view) == title(0x619E740) && rd<std::uint64_t>(view, 0x1C0) && !rd<std::uint32_t>(view, 0x450);
+    return view && rd<const std::uint8_t*>(view) == title(0x619E740) && rd<std::uint64_t>(view, 0x1C0) && !rd<std::uint32_t>(view, 0x450) ? view : nullptr;
 }
 
 // Whether holding the button can put a stop in here: there is a route, and it is on none of its own places.
@@ -554,6 +558,9 @@ bool hold_frame(std::uint8_t* cursor, bool front, bool press)
     const bool down = front && key_down(VK_LBUTTON);
     POINT p{};
     GetCursorPos(&p);
+    const float x = rd<float>(cursor, kCursorAt), y = rd<float>(cursor, kCursorAt + 4);
+    const std::uint8_t* view = map_view(cursor);
+    const Point centre = view ? rd<Point>(view, kViewCentre) : h.centre;
     if (now - h.frame > 500) { // the map was closed: a button down since then does not count
         h.waits = h.fired = false;
         h.moved = true;
@@ -563,13 +570,16 @@ bool hold_frame(std::uint8_t* cursor, bool front, bool press)
     if (down && !h.down) {
         h.since = now;
         h.at = p;
+        h.cursor[0] = x, h.cursor[1] = y;
+        h.centre = centre;
         h.moved = h.fired = h.waits = false;
     }
     h.down = down;
-    if (!front || std::abs(p.x - h.at.x) > kHoldStill || std::abs(p.y - h.at.y) > kHoldStill)
+    if (!front || std::abs(p.x - h.at.x) > kHoldStill || std::abs(p.y - h.at.y) > kHoldStill || std::abs(x - h.cursor[0]) > kHoldStill
+        || std::abs(y - h.cursor[1]) > kHoldStill || apart(centre, h.centre) > kCentreStill)
         h.moved = h.moved || down || !front;
     auto ask = [&] {
-        if (!map_ready(cursor))
+        if (!map_view(cursor))
             return false;
         cursor[kCursorPick] = title_call<bool, void*>(kMapPressRva, cursor); // it sets the other flag itself
         return cursor[kCursorPick] != 0;
