@@ -125,10 +125,11 @@ In the menu's Turns tab, all on to start with:
 
 ### Spoken directions
 
-A voice calls the same turns. It says each one 200 yards ahead ("In two hundred yards, turn left"),
-400 when you drive faster than about 55 mph and then once more nearer, two turns close together in
-one breath, and a chime sounds as you reach the corner. It also speaks at the start, on arrival and
-when you drive the wrong way for a few seconds.
+A voice calls the same turns, each of them once: 200 yards ahead ("In two hundred yards, turn left"),
+or up to 400 when you drive fast, and two turns close together in one breath. A chime sounds as you
+reach the corner. When you are too fast for the words to be out in time it says shorter ones, or leaves
+it to the chime. It also speaks at the start, on arrival and when you drive the wrong way for a few
+seconds.
 
 | Voice | Sounds like |
 | --- | --- |
@@ -217,7 +218,7 @@ within half a second.
 | `turn_signs` | 1 | 1 floats a bigger arrow over each turn ahead. Works with `arrows` at 0 too. |
 | `turn_signals` | 1 | 1 works your vehicle's turn signals before each turn of the route. |
 | `voice` | 1 | The spoken directions: 0 off, 1 Calm, 2 Dry, 3 Vice. |
-| `voice_volume` | 80 | How loud they are, 0 to 100. |
+| `voice_volume` | 20 | How loud they are, 0 to 100. |
 | `voice_chime` | 1 | 1 sounds a chime as you reach a turn. |
 
 ## Good to know

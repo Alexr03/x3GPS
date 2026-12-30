@@ -20,6 +20,12 @@
 #include "voice.hpp"
 #include "x3gps.hpp"
 void voice_say(int, int, int, int) {}
+// About as long as the voices take: a whole call two seconds, one without a distance one.
+int voice_clip(int, int clip, short*)
+{
+    const bool plain = (clip >= kClipCall && clip < kClipCall + 5) || (clip >= kClipLead && clip < kClipLead + 4) || clip >= kClipThen;
+    return clip < 0 ? 0 : plain ? 24000 : 48000;
+}
 bool voice_busy() { return false; }
 
 namespace {
@@ -75,8 +81,18 @@ struct Said {
     float gone;
     Words words;
 };
-int drive(Talk& talk, const Point* route, int points, float speed, Said* said, int most, std::int32_t waypoint, std::uint64_t& now, float from = 0.0f)
+int drive(Talk& talk, const Point* corners, int corner_n, float speed, Said* said, int most, std::int32_t waypoint, std::uint64_t& now, float from = 0.0f)
 {
+    // The game's routes have a point every few metres: so do these.
+    static Point route[600];
+    int points = 0;
+    for (int i = 0; i + 1 < corner_n; ++i) {
+        const Point a = corners[i], b = corners[i + 1];
+        const int parts = static_cast<int>(std::ceil(flat(a, b) / 10.0f));
+        for (int k = 0; k < parts; ++k)
+            route[points++] = {a.x + (b.x - a.x) * k / parts, a.y + (b.y - a.y) * k / parts, 0.0f};
+    }
+    route[points++] = corners[corner_n - 1];
     int n = 0;
     std::uint64_t quiet_at = 0;
     float total = 0.0f;
@@ -84,7 +100,8 @@ int drive(Talk& talk, const Point* route, int points, float speed, Said* said, i
         total += flat(route[i - 1], route[i]);
     g_turn_reach = kTalkReach;
     for (float gone = from; gone < total; gone += speed * 0.066f, now += 66) {
-        float at[32] = {};
+        static float at[600];
+        at[0] = 0.0f;
         int first = 0;
         for (int i = 1; i < points; ++i) {
             at[i] = at[i - 1] + flat(route[i - 1], route[i]);
@@ -129,17 +146,57 @@ void test_talk()
     int n = drive(talk, route, points, 15.0f, said, 16, 7, now);
     expect(n == 7, "in town: the start, two calls, three chimes and the arrival");
     expect(is(0, kClipStart, -1, 0, 5), "a new waypoint is announced at once");
-    expect(is(1, clip_lead(2, kActLeft), clip_then(kActRight), 395, 415), "left in two hundred yards, then right, in one breath");
+    expect(is(1, clip_lead(2, kActLeft), clip_then(kActRight), 410, 425), "left in two hundred yards, then right, in one breath");
     expect(is(2, kClipChime, -1, 570, 590), "the chime at the first corner");
     expect(is(3, kClipChime, -1, 620, 640), "the second corner has only its chime");
-    expect(is(4, clip_call(2, kActRight), -1, 845, 865), "right in two hundred yards");
+    expect(is(4, clip_call(2, kActRight), -1, 860, 875), "right in two hundred yards");
     expect(is(5, kClipChime, -1, 1020, 1040), "the chime at the last corner");
     expect(is(6, kClipArrived, -1, 1310, 1335), "arrived");
 
     talk = {};
     n = drive(talk, route, points, 45.0f, said, 16, 8, now);
-    expect(is(1, clip_lead(4, kActLeft), clip_then(kActRight), 190, 215), "at speed: called from four hundred yards");
-    expect(is(2, clip_lead(2, kActLeft), clip_then(kActRight), 350, 420), "and once more nearer");
+    expect(is(1, clip_lead(4, kActLeft), clip_then(kActRight), 220, 250) && is(2, kClipChime, -1, 525, 560), "at speed: called once, from four hundred yards, then the chime");
+    expect(n == 7, "at speed: no more is said than in town");
+    // However fast, one call and one chime for each turn at the most, and the words out in time.
+    const Point junctions[] = {{0, 0}, {800, 0}, {1100, 173}, {2400, 173}, {2400, 700}, {2900, 700}, {2900, 1500}};
+    for (const float speed : {5.0f, 12.0f, 20.0f, 25.0f, 30.0f, 40.0f, 50.0f, 60.0f, 80.0f, 100.0f}) {
+        talk = {};
+        n = drive(talk, junctions, static_cast<int>(std::size(junctions)), speed, said, 16, 20, now);
+        int calls = 0, chimes = 0;
+        bool in_time = true;
+        for (int i = 0; i < n && i < 16; ++i) {
+            const int clip = said[i].words.clip;
+            chimes += clip == kClipChime;
+            if (clip < kClipCall)
+                continue;
+            ++calls;
+            float corner = 0.0f, at = 0.0f;
+            for (int k = 1; k < static_cast<int>(std::size(junctions)) && !corner; ++k)
+                if ((at += flat(junctions[k - 1], junctions[k])) > said[i].gone && k != 1 && k != 2) // those two are no turns: 30 degrees
+                    corner = at;
+            in_time = in_time && corner - said[i].gone > speed * (seconds_of(said[i].words) + 1.5f);
+        }
+        if (calls > 3 || chimes != 3 || !in_time || n > 8)
+            std::printf("  at %.0f m/s: %d lines, %d calls, %d chimes%s\n", speed, n, calls, chimes, in_time ? "" : ", too late");
+        expect(calls <= 3 && chimes == 3 && in_time && n <= 8, "one call for each turn, out in time, and its chime");
+    }
+    // A turn that comes up too late for words has the chime alone; a little earlier, the short words.
+    const Point corner[] = {{0, 0}, {1000, 0}, {1000, 600}};
+    talk = {};
+    talk.route = 7;
+    n = drive(talk, corner, 3, 40.0f, said, 16, 7, now, 890.0f);
+    expect(n >= 1 && is(0, kClipChime, -1, 930, 950), "110 m before a corner at 40 m/s: the chime alone");
+    talk = {};
+    talk.route = 7;
+    n = drive(talk, corner, 3, 40.0f, said, 16, 7, now, 860.0f);
+    expect(n >= 2 && is(0, clip_call(0, kActLeft), -1, 855, 865) && is(1, kClipChime, -1, 930, 965), "140 m before it: the short words, then the chime");
+    // The route planned anew, its turn some way off where it was: still the same turn.
+    const Point shifted[] = {{0, 0}, {1025, 0}, {1025, 600}};
+    talk = {};
+    talk.route = 7;
+    tell(talk, {{1000, 0}, 0.0f, 1}, 170.0f, now);
+    n = drive(talk, shifted, 3, 20.0f, said, 16, 8, now, 870.0f);
+    expect(n >= 2 && is(0, kClipStart, -1, 865, 875) && is(1, kClipChime, -1, 985, 1005), "a turn called before the route was planned anew is not called again");
 
     talk = {};
     n = drive(talk, route, points, 15.0f, said, 16, 9, now, 560.0f);
@@ -148,7 +205,7 @@ void test_talk()
     // A mission's route: the turns only.
     talk = {};
     n = drive(talk, route, points, 15.0f, said, 16, 0, now);
-    expect(n == 5 && is(0, clip_lead(2, kActLeft), clip_then(kActRight), 395, 415), "a mission's route: no start and no arrival");
+    expect(n == 5 && is(0, clip_lead(2, kActLeft), clip_then(kActRight), 410, 425), "a mission's route: no start and no arrival");
 
     // The same corner come to again is called again; while something is said, nothing is.
     talk = {};

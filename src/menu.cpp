@@ -96,7 +96,7 @@ constexpr Row kRows[] = {
     {3, L"Floating arrows", L"Arrows in the air over the turns ahead.", L"turn_signs", 1, 0, 1, 1, nullptr, nullptr, nullptr},
     {3, L"Automatic turn signals", L"Your vehicle signals by itself before a turn on the route.", L"turn_signals", 1, 0, 1, 1, nullptr, nullptr, nullptr},
     {3, L"Spoken directions", L"A voice calls the turns while you drive. Each says a line as you choose it.", L"voice", 1, 0, kVoices, 1, kVoiceNames, nullptr, nullptr},
-    {3, L"Voice volume", L"How loud the voice and its chime are.", L"voice_volume", 80, 0, 100, 10, nullptr, L"%", L"voice"},
+    {3, L"Voice volume", L"How loud the voice and its chime are.", L"voice_volume", 20, 0, 100, 10, nullptr, L"%", L"voice"},
     {3, L"Corner chime", L"Two notes as you reach a turn that was called.", L"voice_chime", 1, 0, 1, 1, nullptr, nullptr, L"voice"},
     {4, L"Zoom on foot", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom", 100, 30, 300, 10, nullptr, L"%", nullptr},
     {4, L"Zoom while driving", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom_driving", 100, 30, 300, 10, nullptr, L"%", nullptr},
@@ -201,15 +201,17 @@ void choose_preset(int p)
         set(kToggles[i], kPresets[p].values[i]);
 }
 
-// What a change to the voice, its volume or its chime sounds like, at once.
+// What a change to the voice, its volume or its chime sounds like, at once. Never a direction, which could
+// be taken for a real one; and the volume and the chime cut nothing off that is being said.
 void hear(const Row& row)
 {
-    const int voice = get(L"voice", 1), volume = get(L"voice_volume", 80);
+    const int voice = get(L"voice", 1), volume = get(L"voice_volume", 20);
     if (!row.setting || std::wcsncmp(row.setting, L"voice", 5))
         return;
-    const bool chime = !std::wcscmp(row.setting, L"voice_chime");
-    if (!chime || get(row.setting, 1))
-        voice_say(voice, volume, chime ? kClipChime : clip_call(2, kActLeft)); // voice 0 says nothing, and cuts off the one before
+    if (!std::wcscmp(row.setting, L"voice"))
+        voice_say(voice, volume, kClipStart); // voice 0 says nothing, and cuts off the one before
+    else if (voice && value_of(row) && !voice_busy())
+        voice_say(voice, volume, kClipChime);
 }
 
 // Left (-1), right or Enter (1). Names and switches go round at the ends, numbers stop there.
