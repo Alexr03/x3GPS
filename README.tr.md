@@ -30,6 +30,8 @@ iki işaret için 1321 m ve 2637 m uzunluğunda rotalar çıktı.
   kadar ileriye uzanacağını ve yanıp sönerek mi yoksa sabit mi duracağını seçebilirsiniz.
 - **Mini harita yakınlaştırması.** Yaya için bir, araç sürerken bir yakınlaştırma değeri; oyunun kendi
   değerinin %30'u (uzak) ile %300'ü (yakın) arasında.
+- **Mini haritanın yeri ve boyutu.** Mini haritayı ekranda istediğiniz yere taşıyın, boyutunu yarısından
+  iki katına kadar ayarlayın, isterseniz kuzeyi hep yukarıda tutun.
 
 Bir ayarı değiştirdiğinizde mevcut işaretinize giden rota, duraklatma haritasında da olmak üzere,
 hemen yeniden planlanır.
@@ -134,6 +136,10 @@ Dosyayı elle de düzenleyebilirsiniz; değişiklik yarım saniye içinde etkili
 | `avoid_highways` | 1 | Rotaları otoyollardan uzak tutar: 0 hiçbir zaman, 1 bisiklet veya scooter kullanırken, 2 her araçta. |
 | `minimap_zoom` | 100 | Yayayken mini harita yakınlaştırması, yüzde olarak. 200 iki kat yakın, 50 iki kat uzağı gösterir. |
 | `minimap_zoom_driving` | 100 | Aynı ayarın araçtayken geçerli olanı. |
+| `minimap_across` | 0 | Mini haritayı sağa taşır: 0 oyunun kendi yeri, 100 ekranın sağ kenarı. |
+| `minimap_up` | 0 | Yukarı taşır: 0 oyunun kendi yeri, 100 ekranın üstü. |
+| `minimap_size` | 100 | Boyutu, oyunun kendi boyutunun yüzdesi olarak, 50 - 200. |
+| `minimap_north` | 0 | 1: kuzey hep yukarıda kalır; harita yerine okunuz döner. |
 | `arrows` | 1 | 1: hedef işaretinize giden rota boyunca yola ok yerleştirir. |
 | `arrows_colour` | 7 | 0 Route, 1 White, 2 Yellow, 3 Orange, 4 Red, 5 Pink, 6 Purple, 7 Blue, 8 Green, 9 Race pink. |
 | `arrows_spacing` | 5 | Bir oktan diğerine metre cinsinden mesafe, 3 - 10. |

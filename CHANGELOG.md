@@ -29,6 +29,9 @@ branch.
 - **Arrows that stand out less, or more.** A new Style tab: opacity, size, far arrows that fade, and arrows
   all along the route, fewer on straights or only near turns. Subtle, Normal and Bold set them together, as
   does `gps style subtle` in x3Console. The ideas are GoatCamelORilla's (#19). Thank you!
+- **Move and resize the minimap.** *Move right* and *Move up* in the Minimap tab put it anywhere on the
+  screen, and *Size* makes it half to twice as big. What the game shows with the map goes along.
+- **Keep north up.** The minimap stays still and your arrow turns, unless a mission sets the map itself.
 
 ### Fixed
 

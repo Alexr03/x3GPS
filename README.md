@@ -42,6 +42,8 @@ Measured in the game: two pins 12 m apart on the same street gave routes of 1321
 - **Spoken directions.** A voice calls the turns, in one of three characters.
 - **Minimap zoom.** One zoom on foot and one while driving, from 30% (far) to 300% (close) of the
   game's own.
+- **Minimap place and size.** Move the minimap anywhere on the screen, make it half to twice its size, and
+  keep north up if you like.
 
 Change a setting and the route to your current pin is planned again at once, on the pause map too.
 
@@ -219,6 +221,10 @@ within half a second.
 | `find_kind` | 0 | The kind of place to find, in the menu's order. |
 | `minimap_zoom` | 100 | Minimap zoom on foot, in percent. 200 is twice as close, 50 shows twice as far. |
 | `minimap_zoom_driving` | 100 | The same while in a vehicle. |
+| `minimap_across` | 0 | Moves the minimap right: 0 is the game's own place, 100 the right edge of the screen. |
+| `minimap_up` | 0 | Moves it up: 0 is the game's own place, 100 the top of the screen. |
+| `minimap_size` | 100 | Its size in percent of the game's own, 50 to 200. |
+| `minimap_north` | 0 | 1 keeps north up; your arrow turns instead of the map. |
 | `arrows` | 1 | 1 lays arrows on the road along the route to your waypoint. |
 | `arrows_look` | 0 | 0 arrows, 1 a solid line. |
 | `arrows_colour` | 7 | 0 Route, 1 White, 2 Yellow, 3 Orange, 4 Red, 5 Pink, 6 Purple, 7 Blue, 8 Green, 9 Race pink. |
