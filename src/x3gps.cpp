@@ -1297,6 +1297,7 @@ int x3gps_find_metres()
     g_menu_open_at = GetTickCount64(); // measured only for as long as someone looks
     return g_find_metres;
 }
+COLORREF x3gps_colour(int which) { return g_looks[which]; }
 int x3gps_stops() { return g_stops_state; }
 int x3gps_auto() { return g_auto ? kAutoOn : g_auto_said.load(); }
 void x3gps_log(const char* line) { log("%s", line); }

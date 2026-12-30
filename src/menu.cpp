@@ -398,7 +398,7 @@ void draw(HDC dc, const RECT& all)
             text(row.choices[value], left, top, name_right, bottom, idle ? kIdle : kText, DT_RIGHT);
             const bool colours = row.choices == kArrowColours;
             if (colours)
-                slant(name_left - px(32), middle - px(7), name_left - px(8), middle + px(7), kColourLooks[value]);
+                slant(name_left - px(32), middle - px(7), name_left - px(8), middle + px(7), x3gps_colour(value));
             text(L"‹", left, top, name_left - px(colours ? 40 : 8), bottom, chosen ? kText : kIdle, DT_RIGHT);
         } else {
             wchar_t number[24];

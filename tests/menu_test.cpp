@@ -40,6 +40,7 @@ const wchar_t* x3gps_ini() { return g_file.c_str(); }
 Do g_did = Do::Nothing;
 void x3gps_do(Do what) { g_did = what; }
 int x3gps_find_metres() { return 640; }
+COLORREF x3gps_colour(int which) { return kColourLooks[which]; }
 int x3gps_stops() { return kStopsOn; }
 int x3gps_auto() { return kAutoOff; }
 int g_said_voice = -1, g_said_volume = -1, g_said_clip = -1; // what the menu had said last

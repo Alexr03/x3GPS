@@ -593,6 +593,35 @@ void colour(int to)
         *kick = to < 0 ? kKickGame : kKickNone;
 }
 
+// What the game's colour table holds for each colour now, for the line and the menu, which draw with
+// plain colours: so they look as the arrows do. Every five seconds, on the tick.
+constexpr std::uint32_t kColourOfRva = 0x47E790, // void (table, u8 rgba[4], name); it takes the table's lock itself
+                        kColourTableRva = 0x9E24DB8;
+constexpr std::uint8_t kColourOfCode[16] = {0x48, 0x89, 0xD0, 0xC7, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0x44, 0x89, 0xC2, 0x49, 0x89, 0xC0, 0xE9};
+std::atomic<COLORREF> g_looks[kArrowColourCount];
+const bool g_looks_begun = [] {
+    std::copy(std::begin(kColourLooks), std::end(kColourLooks), g_looks);
+    return true;
+}();
+void read_looks(std::uint64_t now)
+{
+    static std::uint64_t next = 0;
+    void* table = *reinterpret_cast<void**>(g_base + kColourTableRva);
+    if (now < next || !table)
+        return;
+    next = now + 5000;
+    if (std::memcmp(reinterpret_cast<const void*>(g_base + kColourOfRva), kColourOfCode, sizeof kColourOfCode)) {
+        next = ~0ULL;
+        log("arrows: the game's colour table is not as expected: the line's colours are near the arrows', not the same");
+        return;
+    }
+    for (int i = 0; i < kArrowColourCount; ++i) {
+        std::uint32_t is = 0;
+        reinterpret_cast<void (*)(void*, std::uint32_t*, std::uint32_t)>(g_base + kColourOfRva)(table, &is, kArrowColours[i][0]);
+        g_looks[i] = is & 0xFFFFFF;
+    }
+}
+
 // --- the line ---
 
 #include "line.inc"
@@ -664,7 +693,7 @@ void line_step()
     }
     const bool mission = g_follow == kMissionSlot;
     LineView view{g_road.list, g_road.left, g_road.speed, g_road.pace, road_offset(), static_cast<float>(g_strength) / kFull,
-                  kColourLooks[mission ? g_set.mission_colour : g_set.colour], mission ? kStripMission : kStripMost, g_road.at, now};
+                  g_looks[mission ? g_set.mission_colour : g_set.colour], mission ? kStripMission : kStripMost, g_road.at, now};
     if (!g_strength || g_arrows_dead)
         view.list.clear();
     AcquireSRWLockExclusive(&g_view_lock);
@@ -997,6 +1026,7 @@ void arrows_step()
         log("arrows: %s%s, %d m apart as far as %d m; over turns: %s; turn signals: %s; voice: %d", g_set.on ? "on" : "off", g_set.line ? " as a line" : "", g_set.spacing,
             g_set.reach, g_set.signs ? "on" : "off", g_set.signals ? "on" : "off", g_set.voice);
     }
+    read_looks(now);
     if (changed)
         clear_arrows(); // laid afresh with the new spacing and reach
     if (now - g_looked >= 66) {
