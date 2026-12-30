@@ -1,6 +1,6 @@
 // x3GPS's route arrows: the game's own race chevrons, laid on the road along the waypoint's route,
 // or along a mission's when there is no waypoint. With them what else follows from the route ahead: a
-// bigger chevron floating over each turn, and the vehicle's own turn signals.
+// bigger chevron floating over each turn, the vehicle's own turn signals, and the spoken directions (talk.inc).
 // Not a header: x3gps.cpp includes this inside its namespace, after its natives.
 //
 // How the game's icons work is from Route Arrows by SpysyWeeb (MIT,
@@ -98,15 +98,14 @@ constexpr int kArrowColourCount = static_cast<int>(std::size(kArrowColours));
 // Which of the three each of the kind's 12 names is, in the order the walk finds them.
 constexpr std::uint8_t kNamePlaces[kNameSpots] = {1, 0, 1, 0, 0, 2, 1, 0, 0, 0, 1, 0};
 
-constexpr std::uint32_t n_coords = 0x03C09D00, // ENTITY::GET_ENTITY_COORDS
-                        n_ground = 0x03E85910, // MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD
+constexpr std::uint32_t n_ground = 0x03E85910, // MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD
                         n_speed = 0x03C0A900,  // ENTITY::GET_ENTITY_SPEED
                         n_indicator = 0x04A938A0; // VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS (vehicle, left, on)
 
 constexpr int kArrowMost = 67;       // of the game's icons
 constexpr int kLineMost = 384;       // route points read
 constexpr int kLayPerTick = 4;
-constexpr float kArrowSize = 2.0f;   // about 1.4 m wide
+constexpr float kArrowSize = 2.0f;   // about 1.4 m wide, at 100%
 constexpr float kHalfThick = 0.043f; // half the chevron's thin side at size 1
 constexpr float kFirst = 8.0f;       // metres ahead of the car where the arrows begin
 constexpr float kGone = 3.0f;        // an arrow this near is passed
@@ -116,6 +115,11 @@ constexpr float kSmooth = 5.0f;      // an arrow's place and direction are taken
 constexpr float kProbeAbove = 2.0f, kGroundWithin = 3.0f; // a ground hit further from the route's height is a bridge or a roof
 constexpr float kNoGroundLift = 0.2f;
 constexpr int kFull = 8;             // strength steps
+constexpr int kFarSteps = 12;        // an arrow far ahead gains strength in this many steps as the car comes nearer:
+constexpr float kFarFrom = 0.25f, kFarLeast = 0.2f; // whole up to this share of the reach, this strong at its end
+constexpr int kShowAll = 0, kShowFewer = 1, kShowTurns = 2; // where arrows lie: everywhere, fewer on straights, near turns
+constexpr float kNearBefore = 60.0f, kNearAfter = 15.0f;    // metres before and after a turn that are near it
+constexpr float kFewer = 4.0f;       // on a straight, one arrow where there would be this many
 constexpr std::uint64_t kStoppedMs = 10000;
 // The game empties a slot for a moment when it plans that route anew: the arrows wait this long before
 // they leave the waypoint's route for a mission's, and before a mission's route counts as gone.
@@ -126,15 +130,24 @@ constexpr int kSignMost = 3;         // chevrons over turns at one time
 constexpr float kSignReach = 150.0f; // metres ahead of the car
 constexpr float kSignSize = 5.0f;    // about 3.5 m wide
 constexpr float kSignHeight = 5.0f;  // above the road
-constexpr float kApproach = 15.0f;   // the way into a turn is taken over this much of the line before it
-constexpr float kSameTurn = 20.0f;   // two directions the same way this close are one turn (a U-turn is given as two)
+constexpr float kTurnReach = 230.0f; // turns are looked for this far along the line, which may begin 80 m behind the car
+constexpr float kBendOver = 15.0f;   // a bend is measured over this much of the line either way
+constexpr float kBendTold = 25.0f;   // degrees that make a turn where the game has a direction,
+constexpr float kBendAlone = 50.0f;  // and where it has none: tighter than a road bends
+constexpr float kToldBefore = 45.0f; // a direction is for the bend within this much after where it begins
+constexpr float kForkBefore = 30.0f, kForkAfter = 40.0f; // a fork's bend is measured over a longer stretch,
+constexpr float kBendFork = 10.0f;   // and this many degrees to its side make it one
+constexpr float kSameTurn = 6.0f;    // a bend broken for less than this is one turn
+constexpr float kSignKept = 30.0f;   // a sign this near stays though its bend is no longer whole on the line
 constexpr float kSignalSeconds = 4.0f, kSignalLeast = 30.0f, kSignalMost = 150.0f; // when to signal, in seconds and metres before a turn
-constexpr float kTurnDone = 15.0f;   // the signal stays on until the car is this far from where the turn began
+constexpr float kTurnDone = 15.0f;   // the signal stays on until the car is this far from the turn
 constexpr float kOffRoute = 25.0f;   // no signals this far from the route
 
 struct ArrowSet {
-    bool on = true, pulse = true, mission = true, signs = true, signals = true;
-    int colour = 7, mission_colour = 9, spacing = 5, reach = 200;
+    bool on = true, line = false, pulse = true, mission = true, signs = true, signals = true, chime = true;
+    int colour = 7, mission_colour = 9, spacing = 5, reach = 200, voice = 1, volume = 20;
+    int opacity = 100, size = 100, show = kShowAll; // the first two in percent
+    bool far_fade = false;
 };
 struct Arrow {
     int slot = -1;  // the game's icon slot; -1: the record is free
@@ -144,14 +157,15 @@ struct Arrow {
     float dx = 0.0f, dy = 0.0f;
     float ahead = 0.0f; // metres ahead of the car, at the last look
     bool grounded = false;
-    std::uint8_t phase = 0, shown = 0;
+    std::uint8_t phase = 0, shown = 0; // shown: the strength the game was told, in percent
     int side = 0; // a sign's: which way its turn goes
 };
 struct Turn {
-    Point at;       // where it begins
+    Point at;       // the middle of its bend; for a keep, where the fork begins
     float s = 0.0f; // that, in metres along the line
     int side = 0;   // 1 left, -1 right
     bool keep = false; // keep to that side (a fork, an exit), not a turn
+    float angle = 0.0f; // how much it turns, in degrees
 };
 struct Signal {
     int side = 0; // what to signal: 1 left, -1 right, 0 nothing
@@ -166,6 +180,8 @@ ArrowSet g_set;
 Arrow g_arrows[kArrowMost], g_signs[kSignMost];
 Turn g_turns[kGpsTurnsMost]; // the turns on the part of the route read, nearest first
 int g_turn_n = 0;
+float g_turn_reach = kTurnReach; // further while the directions are spoken
+bool g_line_whole = false;       // the part of the route read reaches its end
 Signal g_signal;
 int g_signalled = 0;             // the side whose indicator is on now
 std::uint64_t g_signalled_on[2]{}; // and the vehicle it is on
@@ -202,25 +218,86 @@ std::uint8_t* route_slot(int slot)
     return first ? first + slot * kGpsSlotSize : nullptr;
 }
 
-// The turns of the route just read into g_line, from the game's own directions.
+// The place `s` metres along the line.
+Point line_point(float s)
+{
+    float* end = g_line_at + g_line_n;
+    const float* next = std::upper_bound(g_line_at + 1, end - 1, s);
+    const int i = static_cast<int>(next - g_line_at) - 1;
+    const float length = g_line_at[i + 1] - g_line_at[i];
+    float t = length > 0.001f ? (s - g_line_at[i]) / length : 0.0f;
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    const Point a = g_line[i], b = g_line[i + 1];
+    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+}
+
+// How much the line turns at `s`, in degrees, left positive: from the way it runs over the `before` metres
+// up to there to the way it runs over the `after` metres from there. 0 where the line is too short to say.
+float bend(float s, float before, float after)
+{
+    const Point a = line_point(s - before), b = line_point(s), c = line_point(s + after);
+    const float ix = b.x - a.x, iy = b.y - a.y, ox = c.x - b.x, oy = c.y - b.y;
+    if (std::hypot(ix, iy) < 3.0f || std::hypot(ox, oy) < 3.0f)
+        return 0.0f;
+    return std::atan2(ix * oy - iy * ox, ix * ox + iy * oy) * 57.29578f;
+}
+
+// The turns of the route just read into g_line. Its shape says where they are: every stretch that bends
+// enough is one turn, in the middle of the bend. The game's own directions say where a junction is: near
+// one a smaller bend counts. By themselves they are no measure: they name forks the route goes straight
+// through, leave out some turns, and begin before the bend.
 void find_turns(const GpsTurn* list, std::uint32_t count)
 {
     g_turn_n = 0;
-    if (!list || count > kGpsTurnsMost)
+    if (g_line_n < 2)
         return;
-    for (std::uint32_t i = 0; i < count; ++i) {
+    Turn told[kGpsTurnsMost]; // the game's, where they begin
+    int told_n = 0;
+    for (std::uint32_t i = 0; list && count <= kGpsTurnsMost && i < count; ++i) {
         const GpsTurn t = list[i];
-        if (t.point >= static_cast<std::uint32_t>(g_line_n) || t.kind == kGpsStraight || t.kind >= kGpsArrive
-            || (t.side != kGpsLeft && t.side != kGpsRight))
-            continue;
-        const Turn turn{g_line[t.point], g_line_at[t.point], t.side == kGpsLeft ? 1 : -1, t.kind == kGpsKeep};
-        if (g_turn_n && g_turns[g_turn_n - 1].side == turn.side && turn.s - g_turns[g_turn_n - 1].s < kSameTurn)
-            continue;
-        g_turns[g_turn_n++] = turn;
+        if (t.point < static_cast<std::uint32_t>(g_line_n) && t.kind != kGpsStraight && t.kind < kGpsArrive
+            && (t.side == kGpsLeft || t.side == kGpsRight))
+            told[told_n++] = {g_line[t.point], g_line_at[t.point], t.side == kGpsLeft ? 1 : -1, t.kind == kGpsKeep};
     }
+    const float last = (std::min)(g_line_at[g_line_n - 1], g_turn_reach);
+    float sum = 0.0f, weight = 0.0f, tail = 0.0f; // the bend being walked through, and where it was last seen
+    for (float s = kBendOver; s <= last; s += 2.0f) {
+        const float angle = bend(s, kBendOver, kBendOver), much = std::fabs(angle);
+        if (much < kBendTold)
+            continue;
+        const Turn* by = std::find_if(told, told + told_n, [&](const Turn& t) { return s > t.s - kBendOver && s < t.s + kToldBefore; });
+        const bool is_told = by < told + told_n, same = g_turn_n && s - tail < kSameTurn;
+        if (!is_told && !same && much < kBendAlone)
+            continue;
+        int side = angle > 0.0f ? 1 : -1;
+        if (much > 150.0f) // back the way it came: the shape does not say which side
+            side = same ? g_turns[g_turn_n - 1].side : is_told ? by->side : side;
+        if (!same || side != g_turns[g_turn_n - 1].side) {
+            if (g_turn_n == static_cast<int>(kGpsTurnsMost))
+                break;
+            g_turns[g_turn_n++] = {{}, s, side, false};
+            sum = weight = 0.0f;
+        }
+        Turn& turn = g_turns[g_turn_n - 1];
+        sum += s * much, weight += much, tail = s;
+        turn.s = sum / weight;
+        turn.at = line_point(turn.s);
+        turn.angle = (std::max)(turn.angle, much);
+    }
+    // The forks and exits where the route does leave the way it was going, but too gently for a turn.
+    const int bends = g_turn_n;
+    for (int i = 0; i < told_n && g_turn_n < static_cast<int>(kGpsTurnsMost); ++i) {
+        Turn t = told[i];
+        t.angle = bend(t.s, kForkBefore, kForkAfter) * static_cast<float>(t.side);
+        if (!t.keep || t.s > last || t.angle < kBendFork
+            || std::any_of(g_turns, g_turns + bends, [&](const Turn& e) { return e.s > t.s - kBendOver && e.s < t.s + kToldBefore; }))
+            continue;
+        g_turns[g_turn_n++] = t;
+    }
+    std::sort(g_turns, g_turns + g_turn_n, [](const Turn& a, const Turn& b) { return a.s < b.s; });
 }
 
-bool same_turn(const Turn& t, int side, Point at) { return t.side == side && flat(t.at, at) < 10.0f; }
+bool same_turn(const Turn& t, int side, Point at) { return t.side == side && flat(t.at, at) < 15.0f; }
 
 // What to signal, the car being `here` metres along the line and `off` from it. Kept through the turn, and
 // kept when the car slows down before it.
@@ -245,6 +322,7 @@ void choose_signal(Signal& now, Point car, float here, float off, float speed)
 bool read_line(float reach)
 {
     g_line_n = g_turn_n = 0;
+    g_line_whole = false;
     const std::uint8_t* slot = route_slot(g_follow);
     if (!slot)
         return false;
@@ -259,24 +337,12 @@ bool read_line(float reach)
         g_line[i] = p;
         g_line_at[i] = i ? g_line_at[i - 1] + std::hypot(p.x - g_line[i - 1].x, p.y - g_line[i - 1].y, p.z - g_line[i - 1].z) : 0.0f;
         g_line_n = i + 1;
+        g_line_whole = g_line_n == count;
         if (g_line_at[i] > reach)
             break;
     }
     find_turns(*reinterpret_cast<const GpsTurn* const*>(slot + kGpsTurnList), *reinterpret_cast<const std::uint32_t*>(slot + kGpsTurnCount));
     return g_line_n >= 2;
-}
-
-// The place `s` metres along the line.
-Point line_point(float s)
-{
-    float* end = g_line_at + g_line_n;
-    const float* next = std::upper_bound(g_line_at + 1, end - 1, s);
-    const int i = static_cast<int>(next - g_line_at) - 1;
-    const float length = g_line_at[i + 1] - g_line_at[i];
-    float t = length > 0.001f ? (s - g_line_at[i]) / length : 0.0f;
-    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-    const Point a = g_line[i], b = g_line[i + 1];
-    return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
 }
 
 // How far along the line the place nearest `q` is, looking only from `least` to `most` metres along
@@ -300,6 +366,50 @@ float along_line(Point q, float least, float most, float& off)
     }
     off = std::sqrt(best);
     return at;
+}
+
+// --- the spoken directions ---
+
+#include "talk.inc"
+Talk g_talk;
+
+void say(Words words, float speed)
+{
+    // At volume 0 the talk goes on unheard, so that nothing is told over again when it is turned up.
+    if (words.clip < 0 || !g_set.volume || (words.clip == kClipChime && !g_set.chime))
+        return;
+    voice_say(g_set.voice, g_set.volume, words.clip, words.then);
+    log("voice: clip %d%s, at %.0f m/s", words.clip, words.then < 0 ? "" : " and what follows it", speed);
+}
+
+// --- how the arrows look and where they lie ---
+
+float arrow_size() { return kArrowSize * static_cast<float>(g_set.size) / 100.0f; }
+
+// How strong an arrow `ahead` metres from the car is, in percent; `near_step` (of kFull) is how far it has
+// faded as the car reaches it. In steps, so that few arrows change in one tick.
+int strength_at(float ahead, int near_step, bool on_road)
+{
+    const int step = (std::min)(near_step, g_strength);
+    if (step <= 0)
+        return 0;
+    float part = static_cast<float>(step * g_set.opacity) / kFull;
+    if (on_road && g_set.far_fade) {
+        const float far_off = std::clamp((ahead / static_cast<float>(g_set.reach) - kFarFrom) / (1.0f - kFarFrom), 0.0f, 1.0f);
+        part *= 1.0f - (1.0f - kFarLeast) * std::floor(far_off * kFarSteps) / kFarSteps;
+    }
+    return (std::max)(1, static_cast<int>(std::lround(part)));
+}
+
+// Whether an arrow is wanted `s` metres along the line, the ones in `held` lying or wanted already.
+bool wanted_at(float s, float spacing, const float* held, int held_n)
+{
+    const bool near_turn = g_set.show == kShowAll
+        || std::any_of(g_turns, g_turns + g_turn_n, [&](const Turn& t) { return s > t.s - kNearBefore && s < t.s + kNearAfter; });
+    if (!near_turn && g_set.show == kShowTurns)
+        return false;
+    const float room = near_turn ? spacing * 0.5f : spacing * (kFewer - 0.1f);
+    return std::none_of(held, held + held_n, [&](float at) { return std::fabs(at - s) < room; });
 }
 
 // --- the game's icons ---
@@ -337,6 +447,7 @@ void take(Arrow& a)
     --g_arrows_out;
 }
 
+void drop_line();
 void clear_arrows()
 {
     for (Arrow& a : g_arrows)
@@ -344,6 +455,7 @@ void clear_arrows()
     for (Arrow& a : g_signs)
         take(a);
     g_want_n = g_want_next = 0;
+    drop_line();
 }
 
 // The road under `p`: its height, and how much it rises per metre along (dx, dy) and to the right of it.
@@ -387,7 +499,7 @@ bool make(Arrow& a, IconDesc& d, float size)
     reinterpret_cast<void (*)(int, float, int)>(g_base + kIconNumberRva)(slot, size, 0);
     a.slot = slot;
     a.at[0] = d.at[0], a.at[1] = d.at[1], a.at[2] = d.at[2];
-    a.shown = kFull;
+    a.shown = 100;
     ++g_arrows_out;
     return true;
 }
@@ -397,8 +509,9 @@ bool make(Arrow& a, IconDesc& d, float size)
 // no direction there.
 bool pose_sign(const Turn& t, IconDesc& d)
 {
-    const Point before = line_point(t.s - kApproach);
-    const float dx = t.at.x - before.x, dy = t.at.y - before.y, length = std::hypot(dx, dy);
+    const float in = t.keep ? t.s : (std::max)(t.s - kBendOver, kBendOver); // before the bend itself
+    const Point before = line_point(in - kBendOver), on = line_point(in);
+    const float dx = on.x - before.x, dy = on.y - before.y, length = std::hypot(dx, dy);
     if (length < 1.0f)
         return false;
     const float side = static_cast<float>(t.side) * (t.keep ? 0.70710678f : 1.0f) / length;
@@ -440,8 +553,8 @@ bool lay(Arrow& a)
     d.y[0] = (-a.dx * along - a.dy * across) * l, d.y[1] = (a.dx * across - a.dy * along) * l, d.y[2] = l; // the road's normal
     d.at[0] = a.pos.x;
     d.at[1] = a.pos.y;
-    d.at[2] = z + 0.03f + kHalfThick * kArrowSize / l; // its underside just clear of the road
-    return make(a, d, kArrowSize);
+    d.at[2] = z + 0.03f + kHalfThick * arrow_size() / l; // its underside just clear of the road
+    return make(a, d, arrow_size());
 }
 
 // --- the colour ---
@@ -517,6 +630,157 @@ void colour(int to)
         *kick = to < 0 ? kKickGame : kKickNone;
 }
 
+// What the game's colour table holds for each colour now, for the line and the menu, which draw with
+// plain colours: so they look as the arrows do. Every five seconds, on the tick.
+constexpr std::uint32_t kColourOfRva = 0x47E790, // void (table, u8 rgba[4], name); it takes the table's lock itself
+                        kColourTableRva = 0x9E24DB8;
+constexpr std::uint8_t kColourOfCode[16] = {0x48, 0x89, 0xD0, 0xC7, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0x44, 0x89, 0xC2, 0x49, 0x89, 0xC0, 0xE9};
+std::atomic<COLORREF> g_looks[kArrowColourCount];
+const bool g_looks_begun = [] {
+    std::copy(std::begin(kColourLooks), std::end(kColourLooks), g_looks);
+    return true;
+}();
+void read_looks(std::uint64_t now)
+{
+    static std::uint64_t next = 0;
+    void* table = *reinterpret_cast<void**>(g_base + kColourTableRva);
+    if (now < next || !table)
+        return;
+    next = now + 5000;
+    if (std::memcmp(reinterpret_cast<const void*>(g_base + kColourOfRva), kColourOfCode, sizeof kColourOfCode)) {
+        next = ~0ULL;
+        log("arrows: the game's colour table is not as expected: the line's colours are near the arrows', not the same");
+        return;
+    }
+    for (int i = 0; i < kArrowColourCount; ++i) {
+        std::uint32_t is = 0;
+        reinterpret_cast<void (*)(void*, std::uint32_t*, std::uint32_t)>(g_base + kColourOfRva)(table, &is, kArrowColours[i][0]);
+        g_looks[i] = is & 0xFFFFFF;
+    }
+}
+
+// --- the line ---
+
+#include "line.inc"
+
+// The whole of the followed route, for the line: the game's memory, so the caller is under a guard.
+bool read_route(std::vector<Point>& out)
+{
+    const std::uint8_t* slot = route_slot(g_follow);
+    const std::int32_t count = slot ? *reinterpret_cast<const std::int32_t*>(slot + kGpsCount) : 0;
+    if (count < 2 || count > kGpsMost)
+        return false;
+    const float* points = reinterpret_cast<const float*>(slot + kGpsPoints);
+    out.resize(static_cast<std::size_t>(count));
+    for (std::size_t i = 0; i < out.size(); ++i)
+        out[i] = {points[i * 4], points[i * 4 + 1], points[i * 4 + 2]};
+    // Being replaced just now: looked at again next time.
+    return *reinterpret_cast<const std::int32_t*>(slot + kGpsCount) == count && points[0] == out[0].x && points[1] == out[0].y;
+}
+
+void drop_line()
+{
+    g_road.list.clear();
+    g_road.pace = 0.0f;
+    g_line_live = false;
+}
+
+void place_line(Point car, float speed, std::uint64_t now)
+{
+    if (!g_road.list.empty() && now - g_road.at < 190)
+        return;
+    std::vector<Point> route;
+    if (!read_route(route))
+        return; // the line stays
+    if (place_road(route, car, speed, now) && !g_road.list.empty())
+        g_line_live = true;
+    else
+        drop_line();
+}
+
+// What the tick hands over for the frames until the next one: they run on other threads, and far more often.
+struct LineView {
+    std::vector<RoadPoint> list;
+    float left = 0.0f, speed = 0.0f, pace = 0.0f, offset = 0.0f, strength = 0.0f;
+    std::uint32_t rgb = 0;
+    int most = 0;
+    std::uint64_t at = 0, handed = 0;
+} g_view;
+SRWLOCK g_view_lock = SRWLOCK_INIT;
+std::atomic<int> g_strips_asked{0};
+
+// Each tick: the ground under the points that have none yet, nearest first, and the line as it is now.
+void line_step()
+{
+    const std::uint64_t now = GetTickCount64();
+    const float reach = line_reach(g_road.pace);
+    int asks = 0;
+    for (std::size_t i = g_road.list.size(); g_strength && i-- > 0 && asks < 12 && !g_arrows_dead;) { // it may not be loaded yet
+        RoadPoint& a = g_road.list[i];
+        if (a.ground || g_road.left - a.from < -30.0f || g_road.left - a.from > reach + 25.0f || (a.asked && now - a.asked <= 400))
+            continue;
+        ++asks;
+        a.asked = now;
+        float z = 0.0f, along = 0.0f, across = 0.0f;
+        if (!ground_under({a.x, a.y, a.road}, a.line[0], a.line[1], z, along, across) || std::hypot(along, across) > 0.8f)
+            continue;
+        a.ground = true;
+        a.z = z;
+        a.up[0] = -a.line[0] * along - a.line[1] * across, a.up[1] = a.line[0] * across - a.line[1] * along, a.up[2] = 1.0f;
+    }
+    const bool mission = g_follow == kMissionSlot;
+    LineView view{g_road.list, g_road.left, g_road.speed, g_road.pace, road_offset(), static_cast<float>(g_strength * g_set.opacity) / (kFull * 100),
+                  g_looks[mission ? g_set.mission_colour : g_set.colour], mission ? kStripMission : kStripMost, g_road.at, now};
+    if (!g_strength || g_arrows_dead)
+        view.list.clear();
+    AcquireSRWLockExclusive(&g_view_lock);
+    std::swap(g_view, view);
+    ReleaseSRWLockExclusive(&g_view_lock);
+
+    static std::uint64_t said = 0;
+    if (g_line_live && now - said > 60000) {
+        if (said)
+            log("line: %d strips asked for, %d markers in the game's last frame", g_strips_asked.load(), *reinterpret_cast<const std::uint16_t*>(g_base + kShownMarkersRva));
+        said = now;
+    }
+}
+
+// Every frame the game draws, on whichever thread closes its list of markers, just before it does.
+void line_frame()
+{
+    RoadMarker markers[kStripMost];
+    int count = 0;
+    const std::uint64_t now = GetTickCount64();
+    AcquireSRWLockExclusive(&g_view_lock);
+    if (const LineView& v = g_view; v.list.size() > 1 && now - v.handed < 1000) {
+        const float gone = static_cast<float>((std::min)(now - v.at, std::uint64_t{500})) / 1000.0f, left = v.left - v.speed * gone;
+        StripMaker strips{v.list, left, v.offset, v.most, {}};
+        strips.run();
+        for (int i = 0; i < strips.n; ++i)
+            count += pose_strip(strips.out[i], left, line_reach(v.pace), v.rgb, v.strength, markers[count]);
+    }
+    ReleaseSRWLockExclusive(&g_view_lock);
+    for (int i = 0; i < count; ++i)
+        reinterpret_cast<void (*)(const RoadMarker*)>(g_base + kShowMarkerRva)(&markers[i]);
+    g_strips_asked = count;
+}
+void (*g_close_markers)() = nullptr;
+void close_markers_hook()
+{
+    static std::atomic<bool> dead{false};
+    while (!g_close_markers) // called between the patch and the store of what it returned
+        _mm_pause();
+    if (g_line_live && !dead) {
+        __try {
+            line_frame();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            dead = true;
+            log("line: a fault in the game's markers: no line until the game restarts");
+        }
+    }
+    g_close_markers();
+}
+
 // --- the turn signals ---
 
 // Has the vehicle signal `side`. Asked again twice a second, in case the game took the light back:
@@ -564,6 +828,7 @@ bool arrow_settings(std::uint64_t now)
     };
     ArrowSet now_set;
     now_set.on = option(L"arrows", true);
+    now_set.line = ini_int(L"arrows_look", 0) == 1 && g_line_works;
     now_set.signs = option(L"turn_signs", true);
     now_set.signals = option(L"turn_signals", true);
     now_set.pulse = option(L"arrows_pulse", true);
@@ -572,10 +837,18 @@ bool arrow_settings(std::uint64_t now)
     now_set.colour = number(L"arrows_colour", 7, 0, kArrowColourCount - 1);
     now_set.spacing = number(L"arrows_spacing", 5, 3, 10);
     now_set.reach = number(L"arrows_distance", 200, 50, 600);
+    now_set.volume = number(L"voice_volume", 20, 0, 100);
+    now_set.voice = number(L"voice", 1, 0, kVoices);
+    now_set.chime = option(L"voice_chime", true);
+    now_set.opacity = number(L"arrows_opacity", 100, 10, 100);
+    now_set.size = number(L"arrows_size", 100, 50, 200);
+    now_set.show = number(L"arrows_show", kShowAll, kShowAll, kShowTurns);
+    now_set.far_fade = option(L"arrows_far_fade", false);
     if (now_set.reach > (kArrowMost - 3) * now_set.spacing)
         now_set.reach = (kArrowMost - 3) * now_set.spacing; // as far as the game's icons go
     const bool changed = now_set.spacing != g_set.spacing || now_set.reach != g_set.reach || now_set.on != g_set.on
-        || now_set.signs != g_set.signs;
+        || now_set.line != g_set.line || now_set.signs != g_set.signs
+        || now_set.size != g_set.size || now_set.show != g_set.show;
     g_set = now_set;
     return changed;
 }
@@ -601,9 +874,10 @@ void layout_signs(float here)
     for (Arrow& a : g_signs) {
         if (a.slot < 0)
             continue;
-        const Turn* t = std::find_if(g_turns, g_turns + g_turn_n, [&](const Turn& e) { return same_turn(e, a.side, a.anchor); });
-        a.ahead = t < g_turns + g_turn_n ? t->s - here : 0.0f;
-        if (a.ahead < kGone)
+        float off = 0.0f;
+        a.ahead = along_line(a.anchor, here + a.ahead - 30.0f, here + a.ahead + 10.0f, off) - here;
+        const bool turns = std::any_of(g_turns, g_turns + g_turn_n, [&](const Turn& e) { return same_turn(e, a.side, a.anchor); });
+        if (off > kOffLine || a.ahead < kGone || (!turns && a.ahead > kSignKept))
             take(a);
     }
     for (int i = 0; i < g_turn_n && !g_arrows_dead; ++i) {
@@ -616,7 +890,7 @@ void layout_signs(float here)
             break;
         a->ahead = t.s - here;
         if (lay_sign(*a, t))
-            log("sign: %s%s, %.0f m ahead", t.keep ? "keep " : "", t.side > 0 ? "left" : "right", a->ahead);
+            log("sign: %s%s, %.0f degrees, %.0f m ahead", t.keep ? "keep " : "", t.side > 0 ? "left" : "right", t.angle, a->ahead);
     }
 }
 
@@ -624,7 +898,13 @@ void layout_signs(float here)
 void layout(Point car, float speed)
 {
     const float spacing = static_cast<float>(g_set.spacing), reach = static_cast<float>(g_set.reach);
-    if (!read_line((std::max)(reach, kSignReach) + 120.0f))
+    g_turn_reach = g_set.voice ? kTalkReach : kTurnReach;
+    float read = (std::max)(reach, g_set.voice ? kTalkReach - 80.0f : kSignReach);
+    if (g_set.on && !g_set.line && g_set.show != kShowAll) { // the turns decide where the furthest arrows lie
+        read = (std::max)(read, reach + kNearBefore);
+        g_turn_reach = (std::max)(g_turn_reach, reach + kNearBefore + 100.0f);
+    }
+    if (!read_line(read + 120.0f))
         return; // no route to read just now: the arrows stay
     float off = 0.0f, base = -1.0f, nearest = 1e9f;
     const float here = along_line(car, 0.0f, 80.0f, off);
@@ -633,9 +913,13 @@ void layout(Point car, float speed)
         clear_arrows();
         return;
     }
+    if (g_set.voice)
+        say(choose_words(g_talk, {car, here, off, speed, g_follow == kWaypointSlot ? g_job.waypoint : 0, g_line_whole, voice_busy(), GetTickCount64()}), speed);
     if (g_set.signs)
         layout_signs(here);
-    if (!g_set.on)
+    if (g_set.on && g_set.line)
+        place_line(car, speed, GetTickCount64());
+    if (!g_set.on || g_set.line)
         return;
     for (Arrow& a : g_arrows) {
         if (a.slot < 0)
@@ -652,17 +936,20 @@ void layout(Point car, float speed)
     // Places a spacing apart, in step with the arrows that lie: those with no arrow yet are wanted.
     const float first = here + kFirst, last = here + reach < g_line_at[g_line_n - 1] ? here + reach : g_line_at[g_line_n - 1];
     float s = base < 0.0f ? first : base - std::floor((base - first) / spacing) * spacing;
+    float held[kArrowMost * 2];
+    int held_n = 0;
+    for (const Arrow& a : g_arrows)
+        if (a.slot >= 0)
+            held[held_n++] = here + a.ahead;
     g_want_n = g_want_next = 0;
     for (; s <= last && g_want_n < kArrowMost; s += spacing) {
-        bool taken = false;
-        for (const Arrow& a : g_arrows)
-            taken = taken || (a.slot >= 0 && std::fabs(here + a.ahead - s) < spacing * 0.5f);
-        if (taken)
+        if (!wanted_at(s, spacing, held, held_n))
             continue;
         const Point before = line_point(s - kSmooth), on = line_point(s), after = line_point(s + kSmooth);
         const float dx = after.x - before.x, dy = after.y - before.y, length = std::hypot(dx, dy);
         if (length < 0.01f)
             continue;
+        held[held_n++] = s;
         g_wants[g_want_n++] = {on,
                                {(before.x + 2.0f * on.x + after.x) / 4.0f, (before.y + 2.0f * on.y + after.y) / 4.0f,
                                 (before.z + 2.0f * on.z + after.z) / 4.0f},
@@ -723,6 +1010,8 @@ void look(std::uint64_t now)
             g_pending = own_pending;
         }
     }
+    if (g_set.voice && g_driving && !g_route && g_follow == kWaypointSlot && g_talk.route && !g_talk.arrived && now - g_own_held > 500 && !waypoint_active())
+        say(route_gone(g_talk, now, voice_busy()), 0.0f);
     if (!g_driving || !g_route) {
         g_target = g_signal.side = 0;
         return;
@@ -750,7 +1039,7 @@ void look(std::uint64_t now)
     g_layout_car = car;
     g_layout_at = now;
     float speed = 0.0f;
-    if (g_set.signals) {
+    if (g_set.signals || g_set.voice || g_set.line) {
         Call fast;
         fast.push_u64(me.returns[0]);
         fast.push_u64(me.returns[1]);
@@ -765,7 +1054,7 @@ void arrows_step()
 {
     const std::uint64_t now = GetTickCount64();
     const bool changed = arrow_settings(now);
-    if (!g_set.on && !g_set.signs && !g_set.signals) {
+    if (!g_set.on && !g_set.signs && !g_set.signals && !g_set.voice) {
         g_signal.side = 0;
         signal(0, now);
         if (g_arrows_live) {
@@ -784,9 +1073,10 @@ void arrows_step()
                 return;
             }
         g_arrows_live = true;
-        log("arrows: %s, %d m apart as far as %d m; over turns: %s; turn signals: %s", g_set.on ? "on" : "off", g_set.spacing,
-            g_set.reach, g_set.signs ? "on" : "off", g_set.signals ? "on" : "off");
+        log("arrows: %s%s, %d m apart as far as %d m; over turns: %s; turn signals: %s; voice: %d", g_set.on ? "on" : "off", g_set.line ? " as a line" : "", g_set.spacing,
+            g_set.reach, g_set.signs ? "on" : "off", g_set.signals ? "on" : "off", g_set.voice);
     }
+    read_looks(now);
     if (changed)
         clear_arrows(); // laid afresh with the new spacing and reach
     if (now - g_looked >= 66) {
@@ -817,29 +1107,31 @@ void arrows_step()
         for (const Arrow& a : g_arrows)
             if (g_set.pulse && a.slot >= 0 && a.shown && a.phase == step % 10 && ours(a)) {
                 reinterpret_cast<void (*)(int, const IconStates*)>(g_base + kIconStateRva)(a.slot, &list);
-                reinterpret_cast<void (*)(int, float, int)>(g_base + kIconNumberRva)(a.slot, kArrowSize, 0);
+                reinterpret_cast<void (*)(int, float, int)>(g_base + kIconNumberRva)(a.slot, arrow_size(), 0);
             }
     }
     // Strength: all of them fade together when they go or come, and each fades as the car reaches it.
     if (g_strength != g_target)
         g_strength += g_target > g_strength ? 1 : -1;
-    auto fade = [](Arrow& a) {
+    auto fade = [](Arrow& a, bool on_road) {
         if (a.slot < 0)
             return;
         const float share = (a.ahead - kGone) / kFadeOver;
         const int near_step = share >= 1.0f ? kFull : share <= 0.0f ? 0 : static_cast<int>(std::ceil(share * kFull));
-        const int want = near_step < g_strength ? near_step : g_strength;
+        const int want = strength_at(a.ahead, near_step, on_road);
         if (want == a.shown)
             return;
         if (ours(a))
-            reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(a.slot, static_cast<float>(want) / kFull);
+            reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(a.slot, static_cast<float>(want) / 100.0f);
         a.shown = static_cast<std::uint8_t>(want);
     };
     for (Arrow& a : g_arrows)
-        fade(a);
+        fade(a, true);
     for (Arrow& a : g_signs)
-        fade(a);
-    if (!g_strength && !g_target && g_arrows_out)
+        fade(a, false);
+    if (g_line_live || !g_view.list.empty())
+        line_step();
+    if (!g_strength && !g_target && (g_arrows_out || g_line_live))
         clear_arrows();
 }
 

@@ -4,10 +4,41 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
-## Unreleased
+## 0.5.0
+
+### Added
+
+- **Several stops on one route.** Click the map again to add a stop, up to eight; hold the mouse button to
+  put it where it makes the least detour; click a stop to take it off. The new Stops tab can sort them into
+  the shortest order, clear the route, and make clicks add stops only with T held, or not at all.
+- **Routes round the police.** Round red wanted areas, and the circle the police search in while you
+  are out of sight, unless that is far longer. *Avoid the police* in the Routes tab, on to start with.
+- **Find the nearest.** Gun store, gas station, garage and sixteen more: go to the nearest, or
+  add the one with the least detour to your route. Only places the game shows on your map are found.
+- **Auto drive with the normal camera.** The game's own auto drive, without its cinematic view.
+- **A solid line instead of arrows.** *Look* in the Arrows tab: Arrows or Line.
+- The stops, finder and auto drive are x3Console commands too: `gps clear`, `gps order`, `gps nearest food`,
+  `gps along gas`, `gps drive`.
+
+  All of these are built on GPS-Tools by Broekmans (MIT). Thank you!
+- **Spoken directions.** A voice calls the turns while you drive: "In two hundred yards, turn left",
+  earlier the faster you are and only when there is time for the words, two turns close together in one
+  breath, a chime at the corner itself, and a word at the start, on arrival and when you drive the wrong
+  way. Three voices, each with lines of its own: **Calm**, **Dry** and **Vice**. In the menu's Turns tab,
+  with the volume and a switch for the chime; choosing a voice says a line in it.
+- **Arrows that stand out less, or more.** A new Style tab: opacity, size, far arrows that fade, and arrows
+  all along the route, fewer on straights or only near turns. Subtle, Normal and Bold set them together, as
+  does `gps style subtle` in x3Console. The ideas are GoatCamelORilla's (#19). Thank you!
+- **Move and resize the minimap.** *Move right* and *Move up* in the Minimap tab put it anywhere on the
+  screen, and *Size* makes it half to twice as big. What the game shows with the map goes along.
+- **Keep north up.** The minimap stays still and your arrow turns, unless a mission sets the map itself.
 
 ### Fixed
 
+- **Floating arrows and turn signals only at real turns.** They took every left and right in the
+  game's own directions, even where the route runs all but straight, and missed turns the game gives
+  no direction for. They now go by how much the route bends. The floating arrow hangs over the middle
+  of the turn, not where its direction begins (#20).
 - **A rare crash while driving with the arrows on.** The game could draw an arrow at the very moment
   x3GPS removed it, and crash. Found and traced by lucas-martinati (#22).
 

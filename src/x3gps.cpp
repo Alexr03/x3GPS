@@ -7,22 +7,34 @@
 // game asks for the waypoint's route, this mod asks for routes to points round the pin as well,
 // in a route slot the game leaves unused, and re-aims the waypoint's route at the best of them. The
 // pin itself stays where the player put it.
+#pragma warning(push)
+#pragma warning(disable : 4334) // its 1u << n, n at most 15, as an index
+#include "gps-tools/router.h" // GPS-Tools by Broekmans, MIT: the search past stops and round areas. First: windows.h makes "small" a macro
+#pragma warning(pop)
+using fc::Dir;               // along.h takes it from there
+#include "gps-tools/along.h"
+
 #include <windows.h>
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdarg>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <functional>
 #include <iterator>
 #include <atomic>
 #include <intrin.h>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "native_hook.hpp"
+#include "voice.hpp"
 #include "x3gps.hpp"
 
 namespace {
@@ -119,7 +131,7 @@ int ini_int(const wchar_t* name, int otherwise)
         int otherwise, value;
         std::uint32_t generation;
     };
-    static Kept kept[32];
+    static Kept kept[64];
     static int count = 0;
     const std::uint32_t generation = ini_generation();
     AcquireSRWLockExclusive(&g_ini_lock);
@@ -187,6 +199,7 @@ constexpr std::uint32_t n_has = 0x03C0D490,          // PATH::_HAS_ROUTE_IN_GPS_
                         n_blip_modifier = 0x044BC2F0, // MAP::BLIP_ADD_MODIFIER
                         n_waypoint_active = 0x044C0DE0, // MAP::IS_WAYPOINT_ACTIVE
                         n_last_vehicle = 0x04501530, // PLAYER::GET_PLAYERS_LAST_VEHICLE
+                        n_coords = 0x03C09D00,       // ENTITY::GET_ENTITY_COORDS
                         n_model = 0x03C0A460,        // ENTITY::GET_ENTITY_MODEL
                         n_is_bicycle = 0x04A89720,   // VEHICLE::IS_THIS_MODEL_A_BICYCLE
                         n_is_bike = 0x04A89780,      // VEHICLE::IS_THIS_MODEL_A_BIKE
@@ -482,6 +495,28 @@ void ask(const Seen& from, int slot, std::int32_t to)
     reinterpret_cast<void (*)(void*)>(g_base + native_hook::kLockLeaveRva)(lock);
 }
 
+bool waypoint_active()
+{
+    Call active;
+    return active.run(n_waypoint_active) && (active.returns[0] & 0xFF);
+}
+
+#include "route.inc" // the route past stops and round the police
+#include "stops.inc" // the stops, on the map and as the player passes them
+#include "heat.inc"  // the areas the police watch
+#include "drive.inc" // auto drive
+
+bool past_stops_now() // the route goes past stops
+{
+    const Locked hold(g_route_lock);
+    return !g_stops.empty();
+}
+bool to_go_round() // there is something to plan the route for that the game does not know
+{
+    const Locked hold(g_route_lock);
+    return g_route_works && (!g_stops.empty() || !g_police.empty());
+}
+
 enum class Phase { Idle, Baseline, Trial };
 Phase g_phase = Phase::Idle;
 Seen g_job{};
@@ -532,12 +567,6 @@ void finish()
 bool g_aside = false;     // the waypoint's route has been left to the game: the player is not driving
 bool g_take_over = false; // the player drives again: plan the route again
 
-bool waypoint_active()
-{
-    Call active;
-    return active.run(n_waypoint_active) && (active.returns[0] & 0xFF);
-}
-
 // The tick while the player is not driving. The first one ends the better-side search, takes the
 // helper blip away and gives the pin the route the game would have planned; the later ones only
 // keep the newest request, for when the player drives again.
@@ -549,7 +578,7 @@ void stand_aside(bool fresh)
         return;
     g_aside = true;
     g_take_over = false;
-    const bool planned = settings() != 0 || g_helper; // else the route is the game's own already
+    const bool planned = settings() != 0 || g_helper || g_route_ours; // else the route is the game's own already
     if (g_phase == Phase::Trial)
         stop_route(kTrialSlot);
     drop_helper();
@@ -578,7 +607,7 @@ void on_tick()
     }
     if (g_aside) {
         g_aside = false;
-        g_take_over = settings() != 0; // kept over a fresh request, which was let through unchanged
+        g_take_over = settings() != 0 || to_go_round(); // kept over a fresh request, which was let through unchanged
         log("the player is driving");
     }
     if (fresh) { // a new pin: whatever was going on is for the old one
@@ -603,7 +632,7 @@ void on_tick()
                 now & 4 ? "shortest" : "quickest", now & 8 ? "avoided" : "allowed");
         g_settings = now;
     }
-    changed = changed || paused_plan || g_take_over;
+    changed = replan_wanted() || changed || paused_plan || g_take_over;
     g_take_over = false;
     if (g_phase == Phase::Idle && !g_helper && !(changed && g_have_job))
         return;
@@ -645,7 +674,7 @@ void on_tick()
         log("route %.0f m", g_game_length);
         if (option(L"test_kinds", false))
             log_kinds(kWaypointSlot);
-        if (!(settings() & 1))
+        if (!(settings() & 1) || g_route_ours || past_stops_now()) // a side of its own would undo what was planned
             return;
         Point game_end;
         if (g_game_length < kTooShort || !blip_coords(g_job.waypoint, g_pin) || !route_end(kWaypointSlot, game_end))
@@ -711,7 +740,10 @@ void paused_tick()
 {
     static std::uint64_t read = 0;
     const std::uint64_t at = GetTickCount64();
-    if (at - read < 500 || g_wheel == Wheel::Other) // not driving: no setting changes the route
+    if (g_wheel == Wheel::Other) // not driving: no setting changes the route
+        return;
+    const bool stops = g_settings != ~0u && replan_wanted();
+    if (!stops && at - read < 500)
         return;
     read = at;
     const std::uint32_t now = settings();
@@ -719,7 +751,7 @@ void paused_tick()
         g_settings = now;
         return;
     }
-    if (now == (g_paused_plan != ~0u ? g_paused_plan : g_settings))
+    if (!stops && now == (g_paused_plan != ~0u ? g_paused_plan : g_settings))
         return;
     AcquireSRWLockExclusive(&g_seen_lock);
     const Seen pin = g_seen; // the pin may have been set on this very map: g_job is as old as the last script tick
@@ -729,7 +761,7 @@ void paused_tick()
         return;
     g_paused_plan = now;
     ask(pin, kWaypointSlot, pin.waypoint);
-    log("settings changed with no script tick (the game paused, or no tick yet): planning again");
+    log("%s changed with no script tick (the game paused, or no tick yet): planning again", stops ? "the stops" : "settings");
 }
 
 // Ten times a second: whether the player is at the wheel. A fault here ends the test, not the
@@ -831,6 +863,8 @@ void test_pin()
     log("test pin at %.0f %.0f", x, y);
 }
 
+#include "minimap.inc" // the minimap's place and size, and north up
+
 // --- the minimap's zoom ---
 //
 // The minimap manager (a global pointer) points at the radar config in use at +0x498: a row of
@@ -878,6 +912,8 @@ void minimap()
     if (at - g_zoom_read < 200)
         return;
     g_zoom_read = at;
+    minimap_settings();
+    north(kMinimapManagerRva);
     auto setting = [](const wchar_t* name) {
         const int percent = ini_int(name, 100);
         return percent < 20 || percent > 500 ? 100 : percent;
@@ -969,6 +1005,9 @@ void tick(std::uint64_t at)
     test_pin();
     who_drives(); // both before on_tick, which plans again when they change
     small_bike();
+    stops_tick();
+    heat_tick();
+    drive_tick();
     on_tick();
     minimap();
     const std::int64_t before_arrows = clock_now();
@@ -1206,6 +1245,22 @@ DWORD WINAPI start(void*)
         native_hook::detour(g_base + kIconCopyRva, kIconCopyStolen, kIconCopyHash, reinterpret_cast<void*>(&icon_copy_hook)));
     if (!g_icon_copy)
         log("the game's copy of its icons is not the expected code: with arrows on, the game may rarely crash as one is removed");
+    if (is_function(kShowMarkerRva, kShowMarkerCode, sizeof kShowMarkerCode))
+        g_close_markers = reinterpret_cast<void (*)()>(native_hook::detour(g_base + kCloseMarkersRva, kCloseMarkersStolen, fnv(kCloseMarkersCode, kCloseMarkersStolen), reinterpret_cast<void*>(&close_markers_hook)));
+    g_line_works = g_close_markers != nullptr;
+    if (!g_line_works)
+        log("line: the game's marker code is not as expected: arrows instead of a line");
+    install_minimap();
+    g_route_works = install_route();
+    if (!g_route_works)
+        log("route: the game's planning code is not as expected (another mod, such as GPS-Tools, in it?): no stops and no way round the police");
+    g_icons_work = g_route_works && install_icons();
+    g_stops_work = g_icons_work && install_stops();
+    g_stops_state = g_stops_work ? kStopsOn : g_icons_work ? kStopsNoClicks : kStopsOff;
+    log(g_stops_work       ? "stops: on"
+            : g_icons_work ? "stops: the map's code is not as expected (another mod in it?): clicks on it add none, the menu can"
+                           : "stops: off");
+    install_heat();
     if (extender_tick()) {
         log("x3GPS " X3GPS_VERSION ": improving waypoint routes, with ViceHook's tick");
         for (int i = 0; i < 6000 && !g_extender_ticked; ++i) // five minutes
@@ -1241,6 +1296,16 @@ DWORD WINAPI start(void*)
 } // namespace
 
 const wchar_t* x3gps_ini() { return g_ini.c_str(); }
+void x3gps_do(Do what) { g_do = what; }
+int x3gps_find_metres()
+{
+    g_menu_open_at = GetTickCount64(); // measured only for as long as someone looks
+    return g_find_metres;
+}
+COLORREF x3gps_colour(int which) { return g_looks[which]; }
+int x3gps_stops() { return g_stops_state; }
+int x3gps_auto() { return g_auto ? kAutoOn : g_auto_said.load(); }
+void x3gps_log(const char* line) { log("%s", line); }
 
 BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, void*)
 {

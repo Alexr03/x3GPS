@@ -89,6 +89,27 @@ refused, not patched).
   (`PED::IS_PED_IN_ANY_VEHICLE`), five times a second, and puts the game's value back when the
   setting returns to 100 or the game changes config. `HUD::SET_RADAR_ZOOM_TO_DISTANCE` only hands a
   number to the HUD (manager `+0x45c`, flag bit 1 of `+0x452`) and showed no change.
+- **The minimap's place and size** (`src/minimap.inc`). Read from the exe and from the running game's
+  memory on 2026-12-30; moving and resizing were seen working in the game that day. The HUD's minimap is one of the game's own UI
+  objects, not Scaleform. Its update is `0xB83EC0` (element), on the UI's thread. From the element up
+  (`+0x70` is the parent): the group, the frame, a stack (vtable `0x631AD00`), a content box, a region of the
+  screen (vtable `0x6312440`), the screen. The region holds nothing but this.
+  - In an object: margins `+0x30` left, `+0x3C` bottom; `+0x60` and `+0x64` its side of the parent (0 left or top, 2 right or
+    bottom); `+0xA0` the room it was given, `+0xB0` its size, `+0x108` its scale, `+0x120` its place
+    on the screen, `+0x14C` what changed, `+0x16C` how many children. Units are 2160 to the
+    screen's height: the map is 604 x 336 at 64 from the left and 56 from the bottom.
+  - Place is worked out by `0x591260`. An object's scale multiplies its own margins too, from the top left.
+  - Only a region draws scaled: `0x76C1B0` (vtable `+0x150`), run after a region is laid out, copies its
+    child's scale to the region's `+0x1C0`, which the drawing (`0x593C00`) uses. A scale set on the stack moves
+    the layout, and the picture stays its size and goes astray. The layout (`0x12A4FB0`) writes the child's scale
+    anew each time, so x3GPS sets its own in a detour on `0x76C1B0`. Vtable `+0xA8` has an object
+    and all in it placed again.
+  - Checked by running the title's own layout and drawing code on a copy of the game's memory, outside the
+    game, with x3GPS's code and hooks: ten settings, also after a new layout, all to the unit, and the defaults leave the
+    game's exact values.
+  - The map is drawn to a picture of its own that the HUD stretches, so a big minimap may look soft.
+- **North up.** The manager's `+0x450` (16 bits) is the heading the map is locked at, -360 for none. x3GPS
+  writes 0 only over -360, and puts back only its own. Not confirmed on the screen yet.
 
 No route is planned while the player is on foot (the game's own behaviour), so the trials wait until
 the player is in a vehicle. The game's own route is shown while they run. They stop early: at the
@@ -104,6 +125,16 @@ Seen in the game on 2026-12-08, twelve pins from one parked car: `ignore_one_way
 route (2638 m to 1655 m), `shortest_distance` alone five, both together all twelve (by 2 to 20 %).
 With the defaults, `best_side` then re-aimed two of the twelve (2463 m to 1870 m, 2638 m to 2287 m)
 and kept the game's route for the rest.
+
+### Stops, the police and the solid line
+
+Adapted from GPS-Tools by Broekmans (vendor/gps-tools). Each part checks the title's code first and stays off, with a line in the log, when it is not the code it was written for.
+
+- `route.inc` lets the title's junction search (RVA 0x531C4A0) finish, then, for the player's waypoint alone and only when there are stops or areas, runs GPS-Tools' search over the same graph and writes its answer over the title's labels. The title makes the points, the line and the directions from it as always. Whose request it is comes from the task's hand-over (0x2948150). Two cuts the title makes in a finished route, which would drop stops, are left out for these routes (0x29481C8, 0x2948AC8), and a route of more than 2559 points is thinned (0x1435C69).
+- `stops.inc` detours the map's update (0x2325160) for clicks and keeps the pins. The end is always the player's own waypoint. A change bumps `g_route_version`; the tick, or `paused_tick` on the pause map, plans again when the version planned is older. The better-side trials are left out when the route is x3GPS's own.
+- `heat.inc` reads the wanted areas once a second, under the title's lock.
+- `drive.inc` lifts the auto drive's camera by the title's own native, and always gives it back.
+- `line.inc` shows the line as markers (0x39FF910), which the title forgets after each frame. Scripts do not run in every frame (17 to 30 times a second in Vodka Continued), so the tick only prepares the line; it is shown from a detour where the title closes its list of markers (0xB16980), once a frame on one of its worker threads.
 
 ## What is known of the GPS (build 1.0.2.1)
 
@@ -139,7 +170,21 @@ U-turn, 7 arrive) and its side (1 right, 2 left, 0 none). The place of the list,
 are from GPS HUD by garuspl (github.com/garuspl/gta6-gps-hud), who saw them in the game. The first two
 numbers are read from the title's code at `0x2A7BCE6`, which drops the points driven past: it takes
 their number off the first, and once that is 0 off the second, and removes the direction when the
-second runs out. x3GPS's signs and turn signals come from this list.
+second runs out. The list alone is a poor guide to turns (issue 20): it names some where the route runs
+all but straight and leaves some out. So x3GPS's signs and turn signals come from the shape of the route
+(`find_turns` in `src/arrows.inc`), and the list only lowers how much of a bend is a turn: 25 degrees
+near a direction, 50 elsewhere. The degrees are chosen by reasoning, not yet tried on the game's routes.
+
+**The spoken directions** go by the same turns (`src/talk.inc`: what to say and when; `src/voice.cpp`:
+playing it). The clips are whole sentences made with Kokoro by `scripts/make-voices.py`, 54 a voice,
+IMA ADPCM in `assets/*.voice`, and resources in the DLL, since the release is the DLL alone. Windows'
+wave output plays them on a thread of its own; nothing in the game's sound is touched. A turn is told
+by its place, so the route planned anew does not call it twice. Nothing is queued: while a line plays,
+the next waits and is then chosen for where the car is. The arrival is said 35 m before the route's end,
+or when the waypoint goes with less than 80 m left; how near the game lets the car come before it
+takes the waypoint away has not been measured. A turn is called once, eight seconds before it (200 to
+400 yards), and only with words that end two seconds before it; else it has its chime alone. Until
+2026-12-30 a call was repeated nearer, which at speed ran 400, 300 and 200 yards together.
 
 **The turn signals** are `VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(vehicle, left, on)`, seen working in the
 game on 2026-12-27. Read only: it does

@@ -1,0 +1,4 @@
+// The voices of the spoken directions, Calm, Dry and Vice: see voice.cpp. 10 is RT_RCDATA.
+101 10 "../assets/calm.voice"
+102 10 "../assets/dry.voice"
+103 10 "../assets/vice.voice"

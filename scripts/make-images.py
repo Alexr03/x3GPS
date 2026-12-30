@@ -33,7 +33,8 @@ title.save(os.path.join(docs, 'x3gps-title.png'))
 root = os.path.dirname(docs)
 with tempfile.TemporaryDirectory() as folder:
     subprocess.run([os.path.join(root, 'build', 'Release', 'menu_test.exe'), folder], check=True)
-    for tab, name in (('Routes', 'x3gps-menu.png'), ('Arrows', 'x3gps-menu-arrows.png'),
+    for tab, name in (('Routes', 'x3gps-menu.png'), ('Stops', 'x3gps-menu-stops.png'),
+                      ('Arrows', 'x3gps-menu-arrows.png'), ('Style', 'x3gps-menu-style.png'),
                       ('Turns', 'x3gps-menu-turns.png'), ('Minimap', 'x3gps-menu-minimap.png')):
         shutil.copy(os.path.join(folder, f'x3gps-menu-{tab}.png'), os.path.join(docs, name))
 print('wrote', docs)
