@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/license-MIT-008cff" alt="MIT lisansı">
 </p>
 
-<p align="center"><a href="README.md">English</a> | <b>Türkçe</b></p>
+<p align="center"><a href="README.md">English</a> | <b>Türkçe</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
 x3GPS, haritadaki GPS'in hedef işaretinize mantıklı bir yoldan gitmesini sağlar, rota boyunca yola
 oklar yerleştirir ve mini haritanın yakınlaştırmasını ayarlamanıza olanak tanır. Kendi oyun içi

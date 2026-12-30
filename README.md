@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/license-MIT-008cff" alt="MIT licence">
 </p>
 
-<p align="center"><b>English</b> | <a href="README.tr.md">Türkçe</a></p>
+<p align="center"><b>English</b> | <a href="README.tr.md">Türkçe</a> | <a href="README.zh-CN.md">简体中文</a></p>
 
 x3GPS makes the map's GPS take a sensible way to your waypoint, lays arrows on the road along
 the route, and lets you set the minimap's zoom. It is one DLL with its own in-game menu: no script extender, nothing else to install.
