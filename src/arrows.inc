@@ -105,7 +105,7 @@ constexpr std::uint32_t n_ground = 0x03E85910, // MISC::GET_GROUND_Z_AND_NORMAL_
 constexpr int kArrowMost = 67;       // of the game's icons
 constexpr int kLineMost = 384;       // route points read
 constexpr int kLayPerTick = 4;
-constexpr float kArrowSize = 2.0f;   // about 1.4 m wide
+constexpr float kArrowSize = 2.0f;   // about 1.4 m wide, at 100%
 constexpr float kHalfThick = 0.043f; // half the chevron's thin side at size 1
 constexpr float kFirst = 8.0f;       // metres ahead of the car where the arrows begin
 constexpr float kGone = 3.0f;        // an arrow this near is passed
@@ -115,6 +115,11 @@ constexpr float kSmooth = 5.0f;      // an arrow's place and direction are taken
 constexpr float kProbeAbove = 2.0f, kGroundWithin = 3.0f; // a ground hit further from the route's height is a bridge or a roof
 constexpr float kNoGroundLift = 0.2f;
 constexpr int kFull = 8;             // strength steps
+constexpr int kFarSteps = 12;        // an arrow far ahead gains strength in this many steps as the car comes nearer:
+constexpr float kFarFrom = 0.25f, kFarLeast = 0.2f; // whole up to this share of the reach, this strong at its end
+constexpr int kShowAll = 0, kShowFewer = 1, kShowTurns = 2; // where arrows lie: everywhere, fewer on straights, near turns
+constexpr float kNearBefore = 60.0f, kNearAfter = 15.0f;    // metres before and after a turn that are near it
+constexpr float kFewer = 4.0f;       // on a straight, one arrow where there would be this many
 constexpr std::uint64_t kStoppedMs = 10000;
 // The game empties a slot for a moment when it plans that route anew: the arrows wait this long before
 // they leave the waypoint's route for a mission's, and before a mission's route counts as gone.
@@ -141,6 +146,8 @@ constexpr float kOffRoute = 25.0f;   // no signals this far from the route
 struct ArrowSet {
     bool on = true, line = false, pulse = true, mission = true, signs = true, signals = true, chime = true;
     int colour = 7, mission_colour = 9, spacing = 5, reach = 200, voice = 1, volume = 20;
+    int opacity = 100, size = 100, show = kShowAll; // the first two in percent
+    bool far_fade = false;
 };
 struct Arrow {
     int slot = -1;  // the game's icon slot; -1: the record is free
@@ -150,7 +157,7 @@ struct Arrow {
     float dx = 0.0f, dy = 0.0f;
     float ahead = 0.0f; // metres ahead of the car, at the last look
     bool grounded = false;
-    std::uint8_t phase = 0, shown = 0;
+    std::uint8_t phase = 0, shown = 0; // shown: the strength the game was told, in percent
     int side = 0; // a sign's: which way its turn goes
 };
 struct Turn {
@@ -375,6 +382,36 @@ void say(Words words, float speed)
     log("voice: clip %d%s, at %.0f m/s", words.clip, words.then < 0 ? "" : " and what follows it", speed);
 }
 
+// --- how the arrows look and where they lie ---
+
+float arrow_size() { return kArrowSize * static_cast<float>(g_set.size) / 100.0f; }
+
+// How strong an arrow `ahead` metres from the car is, in percent; `near_step` (of kFull) is how far it has
+// faded as the car reaches it. In steps, so that few arrows change in one tick.
+int strength_at(float ahead, int near_step, bool on_road)
+{
+    const int step = (std::min)(near_step, g_strength);
+    if (step <= 0)
+        return 0;
+    float part = static_cast<float>(step * g_set.opacity) / kFull;
+    if (on_road && g_set.far_fade) {
+        const float far_off = std::clamp((ahead / static_cast<float>(g_set.reach) - kFarFrom) / (1.0f - kFarFrom), 0.0f, 1.0f);
+        part *= 1.0f - (1.0f - kFarLeast) * std::floor(far_off * kFarSteps) / kFarSteps;
+    }
+    return (std::max)(1, static_cast<int>(std::lround(part)));
+}
+
+// Whether an arrow is wanted `s` metres along the line, the ones in `held` lying or wanted already.
+bool wanted_at(float s, float spacing, const float* held, int held_n)
+{
+    const bool near_turn = g_set.show == kShowAll
+        || std::any_of(g_turns, g_turns + g_turn_n, [&](const Turn& t) { return s > t.s - kNearBefore && s < t.s + kNearAfter; });
+    if (!near_turn && g_set.show == kShowTurns)
+        return false;
+    const float room = near_turn ? spacing * 0.5f : spacing * (kFewer - 0.1f);
+    return std::none_of(held, held + held_n, [&](float at) { return std::fabs(at - s) < room; });
+}
+
 // --- the game's icons ---
 
 // Natives new to x3GPS with the arrows: one that faults ends the arrows, not the routing.
@@ -462,7 +499,7 @@ bool make(Arrow& a, IconDesc& d, float size)
     reinterpret_cast<void (*)(int, float, int)>(g_base + kIconNumberRva)(slot, size, 0);
     a.slot = slot;
     a.at[0] = d.at[0], a.at[1] = d.at[1], a.at[2] = d.at[2];
-    a.shown = kFull;
+    a.shown = 100;
     ++g_arrows_out;
     return true;
 }
@@ -516,8 +553,8 @@ bool lay(Arrow& a)
     d.y[0] = (-a.dx * along - a.dy * across) * l, d.y[1] = (a.dx * across - a.dy * along) * l, d.y[2] = l; // the road's normal
     d.at[0] = a.pos.x;
     d.at[1] = a.pos.y;
-    d.at[2] = z + 0.03f + kHalfThick * kArrowSize / l; // its underside just clear of the road
-    return make(a, d, kArrowSize);
+    d.at[2] = z + 0.03f + kHalfThick * arrow_size() / l; // its underside just clear of the road
+    return make(a, d, arrow_size());
 }
 
 // --- the colour ---
@@ -692,7 +729,7 @@ void line_step()
         a.up[0] = -a.line[0] * along - a.line[1] * across, a.up[1] = a.line[0] * across - a.line[1] * along, a.up[2] = 1.0f;
     }
     const bool mission = g_follow == kMissionSlot;
-    LineView view{g_road.list, g_road.left, g_road.speed, g_road.pace, road_offset(), static_cast<float>(g_strength) / kFull,
+    LineView view{g_road.list, g_road.left, g_road.speed, g_road.pace, road_offset(), static_cast<float>(g_strength * g_set.opacity) / (kFull * 100),
                   g_looks[mission ? g_set.mission_colour : g_set.colour], mission ? kStripMission : kStripMost, g_road.at, now};
     if (!g_strength || g_arrows_dead)
         view.list.clear();
@@ -803,10 +840,15 @@ bool arrow_settings(std::uint64_t now)
     now_set.volume = number(L"voice_volume", 20, 0, 100);
     now_set.voice = number(L"voice", 1, 0, kVoices);
     now_set.chime = option(L"voice_chime", true);
+    now_set.opacity = number(L"arrows_opacity", 100, 10, 100);
+    now_set.size = number(L"arrows_size", 100, 50, 200);
+    now_set.show = number(L"arrows_show", kShowAll, kShowAll, kShowTurns);
+    now_set.far_fade = option(L"arrows_far_fade", false);
     if (now_set.reach > (kArrowMost - 3) * now_set.spacing)
         now_set.reach = (kArrowMost - 3) * now_set.spacing; // as far as the game's icons go
     const bool changed = now_set.spacing != g_set.spacing || now_set.reach != g_set.reach || now_set.on != g_set.on
-        || now_set.line != g_set.line || now_set.signs != g_set.signs;
+        || now_set.line != g_set.line || now_set.signs != g_set.signs
+        || now_set.size != g_set.size || now_set.show != g_set.show;
     g_set = now_set;
     return changed;
 }
@@ -857,7 +899,12 @@ void layout(Point car, float speed)
 {
     const float spacing = static_cast<float>(g_set.spacing), reach = static_cast<float>(g_set.reach);
     g_turn_reach = g_set.voice ? kTalkReach : kTurnReach;
-    if (!read_line((std::max)(reach, g_set.voice ? kTalkReach - 80.0f : kSignReach) + 120.0f))
+    float read = (std::max)(reach, g_set.voice ? kTalkReach - 80.0f : kSignReach);
+    if (g_set.on && !g_set.line && g_set.show != kShowAll) { // the turns decide where the furthest arrows lie
+        read = (std::max)(read, reach + kNearBefore);
+        g_turn_reach = (std::max)(g_turn_reach, reach + kNearBefore + 100.0f);
+    }
+    if (!read_line(read + 120.0f))
         return; // no route to read just now: the arrows stay
     float off = 0.0f, base = -1.0f, nearest = 1e9f;
     const float here = along_line(car, 0.0f, 80.0f, off);
@@ -889,17 +936,20 @@ void layout(Point car, float speed)
     // Places a spacing apart, in step with the arrows that lie: those with no arrow yet are wanted.
     const float first = here + kFirst, last = here + reach < g_line_at[g_line_n - 1] ? here + reach : g_line_at[g_line_n - 1];
     float s = base < 0.0f ? first : base - std::floor((base - first) / spacing) * spacing;
+    float held[kArrowMost * 2];
+    int held_n = 0;
+    for (const Arrow& a : g_arrows)
+        if (a.slot >= 0)
+            held[held_n++] = here + a.ahead;
     g_want_n = g_want_next = 0;
     for (; s <= last && g_want_n < kArrowMost; s += spacing) {
-        bool taken = false;
-        for (const Arrow& a : g_arrows)
-            taken = taken || (a.slot >= 0 && std::fabs(here + a.ahead - s) < spacing * 0.5f);
-        if (taken)
+        if (!wanted_at(s, spacing, held, held_n))
             continue;
         const Point before = line_point(s - kSmooth), on = line_point(s), after = line_point(s + kSmooth);
         const float dx = after.x - before.x, dy = after.y - before.y, length = std::hypot(dx, dy);
         if (length < 0.01f)
             continue;
+        held[held_n++] = s;
         g_wants[g_want_n++] = {on,
                                {(before.x + 2.0f * on.x + after.x) / 4.0f, (before.y + 2.0f * on.y + after.y) / 4.0f,
                                 (before.z + 2.0f * on.z + after.z) / 4.0f},
@@ -1057,28 +1107,28 @@ void arrows_step()
         for (const Arrow& a : g_arrows)
             if (g_set.pulse && a.slot >= 0 && a.shown && a.phase == step % 10 && ours(a)) {
                 reinterpret_cast<void (*)(int, const IconStates*)>(g_base + kIconStateRva)(a.slot, &list);
-                reinterpret_cast<void (*)(int, float, int)>(g_base + kIconNumberRva)(a.slot, kArrowSize, 0);
+                reinterpret_cast<void (*)(int, float, int)>(g_base + kIconNumberRva)(a.slot, arrow_size(), 0);
             }
     }
     // Strength: all of them fade together when they go or come, and each fades as the car reaches it.
     if (g_strength != g_target)
         g_strength += g_target > g_strength ? 1 : -1;
-    auto fade = [](Arrow& a) {
+    auto fade = [](Arrow& a, bool on_road) {
         if (a.slot < 0)
             return;
         const float share = (a.ahead - kGone) / kFadeOver;
         const int near_step = share >= 1.0f ? kFull : share <= 0.0f ? 0 : static_cast<int>(std::ceil(share * kFull));
-        const int want = near_step < g_strength ? near_step : g_strength;
+        const int want = strength_at(a.ahead, near_step, on_road);
         if (want == a.shown)
             return;
         if (ours(a))
-            reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(a.slot, static_cast<float>(want) / kFull);
+            reinterpret_cast<void (*)(int, float)>(g_base + kIconFadeRva)(a.slot, static_cast<float>(want) / 100.0f);
         a.shown = static_cast<std::uint8_t>(want);
     };
     for (Arrow& a : g_arrows)
-        fade(a);
+        fade(a, true);
     for (Arrow& a : g_signs)
-        fade(a);
+        fade(a, false);
     if (g_line_live || !g_view.list.empty())
         line_step();
     if (!g_strength && !g_target && (g_arrows_out || g_line_live))

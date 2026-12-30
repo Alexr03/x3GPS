@@ -83,6 +83,15 @@ int wmain(int count, wchar_t** args)
         choose_preset(p);
         check(preset() == p, "is not the preset chosen:", kPresets[p].name);
     }
+    for (int p = 0; p < kStyleCount; ++p) {
+        choose_preset(p, kStylePresets);
+        check(preset(kStylePresets) == p, "is not the style chosen:", kStyles[p].name);
+    }
+    gps_command("style subtle", nullptr);
+    check(preset(kStylePresets) == 0 && get(L"arrows_opacity", 0) == 50 && preset() == kPresetCount - 1, "the console does not set the style alone");
+    set(L"arrows_opacity", 70);
+    check(preset(kStylePresets) < 0, "a mix of one's own is taken for a style");
+    gps_command("style normal", nullptr);
     choose_preset(1);
     gps_command("arrows_spacing 99", nullptr);
     check(get(L"arrows_spacing", 0) == 10, "the console's value is not held to the range");

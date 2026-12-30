@@ -26,6 +26,9 @@ branch.
   breath, a chime at the corner itself, and a word at the start, on arrival and when you drive the wrong
   way. Three voices, each with lines of its own: **Calm**, **Dry** and **Vice**. In the menu's Turns tab,
   with the volume and a switch for the chime; choosing a voice says a line in it.
+- **Arrows that stand out less, or more.** A new Style tab: opacity, size, far arrows that fade, and arrows
+  all along the route, fewer on straights or only near turns. Subtle, Normal and Bold set them together, as
+  does `gps style subtle` in x3Console. The ideas are GoatCamelORilla's (#19). Thank you!
 
 ### Fixed
 
