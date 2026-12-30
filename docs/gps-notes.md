@@ -89,6 +89,27 @@ refused, not patched).
   (`PED::IS_PED_IN_ANY_VEHICLE`), five times a second, and puts the game's value back when the
   setting returns to 100 or the game changes config. `HUD::SET_RADAR_ZOOM_TO_DISTANCE` only hands a
   number to the HUD (manager `+0x45c`, flag bit 1 of `+0x452`) and showed no change.
+- **The minimap's place and size** (`src/minimap.inc`). Read from the exe and from the running game's
+  memory on 2026-12-30; not seen on the screen yet. The HUD's minimap is one of the game's own UI
+  objects, not Scaleform. Its update is `0xB83EC0` (element), on the UI's thread. From the element up
+  (`+0x70` is the parent): the group, the frame, a stack (vtable `0x631AD00`), a content box, a region of the
+  screen (vtable `0x6312440`), the screen. The region holds nothing but this.
+  - In an object: margins `+0x30` left, `+0x3C` bottom; `+0x60` and `+0x64` its side of the parent (0 left or top, 2 right or
+    bottom); `+0xA0` the room it was given, `+0xB0` its size, `+0x108` its scale, `+0x120` its place
+    on the screen, `+0x14C` what changed, `+0x16C` how many children. Units are 2160 to the
+    screen's height: the map is 604 x 336 at 64 from the left and 56 from the bottom.
+  - Place is worked out by `0x591260`. An object's scale multiplies its own margins too, from the top left.
+  - Only a region draws scaled: `0x76C1B0` (vtable `+0x150`), run after a region is laid out, copies its
+    child's scale to the region's `+0x1C0`, which the drawing (`0x593C00`) uses. A scale set on the stack moves
+    the layout, and the picture stays its size and goes astray. The layout (`0x12A4FB0`) writes the child's scale
+    anew each time, so x3GPS sets its own in a detour on `0x76C1B0`. Vtable `+0xA8` has an object
+    and all in it placed again.
+  - Checked by running the title's own layout and drawing code on a copy of the game's memory, outside the
+    game, with x3GPS's code and hooks: ten settings, also after a new layout, all to the unit, and the defaults leave the
+    game's exact values.
+  - The map is drawn to a picture of its own that the HUD stretches, so a big minimap may look soft.
+- **North up.** The manager's `+0x450` (16 bits) is the heading the map is locked at, -360 for none. x3GPS
+  writes 0 only over -360, and puts back only its own. Not seen on the screen yet.
 
 No route is planned while the player is on foot (the game's own behaviour), so the trials wait until
 the player is in a vehicle. The game's own route is shown while they run. They stop early: at the

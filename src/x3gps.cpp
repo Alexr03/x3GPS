@@ -863,6 +863,8 @@ void test_pin()
     log("test pin at %.0f %.0f", x, y);
 }
 
+#include "minimap.inc" // the minimap's place and size, and north up
+
 // --- the minimap's zoom ---
 //
 // The minimap manager (a global pointer) points at the radar config in use at +0x498: a row of
@@ -910,6 +912,8 @@ void minimap()
     if (at - g_zoom_read < 200)
         return;
     g_zoom_read = at;
+    minimap_settings();
+    north(kMinimapManagerRva);
     auto setting = [](const wchar_t* name) {
         const int percent = ini_int(name, 100);
         return percent < 20 || percent > 500 ? 100 : percent;
@@ -1246,6 +1250,7 @@ DWORD WINAPI start(void*)
     g_line_works = g_close_markers != nullptr;
     if (!g_line_works)
         log("line: the game's marker code is not as expected: arrows instead of a line");
+    install_minimap();
     g_route_works = install_route();
     if (!g_route_works)
         log("route: the game's planning code is not as expected (another mod, such as GPS-Tools, in it?): no stops and no way round the police");

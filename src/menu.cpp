@@ -100,6 +100,10 @@ constexpr Row kRows[] = {
     {3, L"Corner chime", L"Two notes as you reach a turn that was called.", L"voice_chime", 1, 0, 1, 1, nullptr, nullptr, L"voice"},
     {4, L"Zoom on foot", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom", 100, 30, 300, 10, nullptr, L"%", nullptr},
     {4, L"Zoom while driving", L"100% is the game's own. Higher is closer, lower shows more of the map.", L"minimap_zoom_driving", 100, 30, 300, 10, nullptr, L"%", nullptr},
+    {4, L"Move right", L"0% is the game's own place, 100% is the right edge of the screen.", L"minimap_across", 0, 0, 100, 5, nullptr, L"%", nullptr},
+    {4, L"Move up", L"0% is the game's own place, 100% is the top of the screen.", L"minimap_up", 0, 0, 100, 5, nullptr, L"%", nullptr},
+    {4, L"Size", L"100% is the game's own.", L"minimap_size", 100, 50, 200, 5, nullptr, L"%", nullptr},
+    {4, L"Keep north up", L"The map stays still and your arrow turns.", L"minimap_north", 0, 0, 1, 1, nullptr, nullptr, nullptr},
 };
 
 constexpr int rows_in(int tab)

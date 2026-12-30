@@ -48,3 +48,11 @@ target_compile_features(title_test PRIVATE cxx_std_20)
 target_compile_options(title_test PRIVATE /W4 /permissive- /utf-8)
 target_link_libraries(title_test PRIVATE psapi)
 add_test(NAME title COMMAND title_test)
+
+# Moving and resizing the minimap, on made-up HUD objects.
+add_executable(minimap_test tests/minimap_test.cpp)
+target_include_directories(minimap_test PRIVATE src vendor)
+target_compile_features(minimap_test PRIVATE cxx_std_20)
+target_compile_options(minimap_test PRIVATE /W4 /permissive- /utf-8 /wd4505)
+target_link_libraries(minimap_test PRIVATE psapi)
+add_test(NAME minimap COMMAND minimap_test)

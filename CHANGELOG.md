@@ -26,6 +26,9 @@ branch.
   breath, a chime at the corner itself, and a word at the start, on arrival and when you drive the wrong
   way. Three voices, each with lines of its own: **Calm**, **Dry** and **Vice**. In the menu's Turns tab,
   with the volume and a switch for the chime; choosing a voice says a line in it.
+- **Move and resize the minimap.** *Move right* and *Move up* in the Minimap tab put it anywhere on the
+  screen, and *Size* makes it half to twice as big. What the game shows with the map goes along.
+- **Keep north up.** The minimap stays still and your arrow turns, unless a mission sets the map itself.
 
 ### Fixed
 
