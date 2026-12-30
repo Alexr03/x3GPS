@@ -4,6 +4,13 @@ What is new, changed and fixed in each release of x3GPS. The release workflow pu
 version's section here as that release's notes, so add the section before pushing the release
 branch.
 
+## Unreleased
+
+### Fixed
+
+- **A rare crash while driving with the arrows on.** The game could draw an arrow at the very moment
+  x3GPS removed it, and crash. Found and traced by lucas-martinati (#22).
+
 ## 0.4.0
 
 ### Added
